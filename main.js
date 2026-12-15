@@ -61,6 +61,9 @@ const point=(n,r)=>[150-r*Math.cos(n*Math.PI/100),145-r*Math.sin(n*Math.PI/100)]
 for(let n=0;n<100;n+=2){const p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('d',`M${point(n,120)} A120 120 0 0 1 ${point(n+2,120)}`);p.setAttribute('stroke',color(n));p.setAttribute('stroke-width',20);p.setAttribute('fill','none');$('arcs').append(p)}
 function gauge(n){$('score').textContent=n==null?'—':n+'%';$('score').setAttribute('fill',n==null?'#f4f7fb':color(n));const p=n==null?[150,145]:point(n,100);$('needle').setAttribute('x2',p[0]);$('needle').setAttribute('y2',p[1])}
 function status(s){$('status').textContent=s}
+function statusAt(where){const slot=$(where+'-status-slot');if($('status').parentNode!==slot)slot.append($('busy'),$('status'))}
+function scrollPanel(id){$(id).scrollIntoView({behavior:'auto',block:'start',inline:'nearest'})}
+function scoringView(){statusAt('result');scrollPanel('result-panel')}
 function settingsStatus(s){$('settings-status').textContent=s}
 function silence(){if(fx){const old=fx;fx=null;old.close().catch(()=>{})}}
 function unlockSound(){if(!profile().sound)return;try{fx??=new AudioContext();if(fx.state==='suspended')fx.resume().catch(()=>{})}catch{}}
@@ -78,7 +81,7 @@ function speak(text,count=1){
 function clearAudio(){$('audio').pause();$('audio').removeAttribute('src');$('audio').load();$('audio').hidden=true;if(recordingURL)URL.revokeObjectURL(recordingURL);recordingURL=null}
 function renderProfiles(){const el=$('profile');el.replaceChildren();for(const p of state.profiles){const o=document.createElement('option');o.value=p.id;o.textContent=p.name;el.append(o)}el.value=state.active}
 function renderSettings(){const p=profile();$('goal').value=p.goal;$('adaptive').checked=p.adaptive;$('sound').checked=p.sound;$('speed').value=p.speed;$('repeats').value=p.repeats}
-function showTab(tab){if(phase!=='idle')return;cancelSpeech();activeTab=tab;for(const t of ['practice','library','settings']){$(t).hidden=t!==tab;$('tab-'+t).classList.toggle('active',t===tab)}if(tab==='library')renderLibrary();if(tab==='settings')renderSettings()}
+function showTab(tab){if(phase!=='idle')return;cancelSpeech();activeTab=tab;for(const t of ['practice','library','settings']){$(t).hidden=t!==tab;$('tab-'+t).classList.toggle('active',t===tab)}if(tab==='library'){renderLibrary();scrollPanel('library')}if(tab==='settings'){renderSettings();scrollPanel('settings')}if(tab==='practice')scrollPanel('prompt-panel')}
 function choose(x){if(phase!=='idle'||!x)return;current=x;libraryLevel=x.level;profile().position=x.id;showSummary=false;const saved=save();render();showTab('practice');if(!saved)status('تعذر حفظ الموضع على الجهاز.')}
 function controls(){
  const g=group(),idx=g.items.findIndex(x=>x.id===current.id),idle=phase==='idle',h=hist(),b=best(),threshold=goalFor();
@@ -116,7 +119,7 @@ function renderWords(attempt){
  $('focus').hidden=!unique.length;
 }
 function render(){
- animation++;cancelSpeech();silence();clearAudio();const g=group(),idx=g.items.findIndex(x=>x.id===current.id);
+ animation++;cancelSpeech();silence();clearAudio();statusAt('prompt');const g=group(),idx=g.items.findIndex(x=>x.id===current.id);
  $('level').textContent=current.level;$('position').textContent=`الجملة ${idx+1} من ${g.items.length}`;$('lesson-name').textContent=g.title;
  $('de').textContent=current.text;$('ipa').textContent=current.ipa?'['+current.ipa+']':'';$('ar').textContent=current.ar;
  $('unprepared').hidden=hasTarget(current);$('reward').hidden=true;
@@ -137,12 +140,13 @@ $('review').onclick=()=>choose(group().items.find(x=>!attained(x))||group().item
 $('next-lesson').onclick=()=>{const g=groups(),next=g[g.findIndex(x=>x.key===group().key)+1];if(next)choose(next.items.find(x=>!attained(x))||next.items[0])};
 $('listen').onclick=()=>speak(current.text,profile().repeats);$('listen-stop').onclick=cancelSpeech;
 async function loadEngine(){
- if(engine||phase!=='idle')return;phase='loading';status('جارٍ تحميل المحرك. قد يستغرق التحميل الأول وقتًا.');controls();cancelSpeech();
+ if(engine||phase!=='idle')return;phase='loading';statusAt('prompt');status('جارٍ تحميل المحرك. قد يستغرق التحميل الأول وقتًا.');controls();cancelSpeech();
  try{engine=await createScorer({lang:'de',threads:1,onProgress:({url,loaded,total})=>{const part=url.includes('model.onnx')?'النموذج':'ملف الألمانية';status(`تحميل ${part}: ${(loaded/1048576).toFixed(1)} MB${total>0?' / '+(total/1048576).toFixed(1)+' MB':''}`)}});status('المحرك جاهز. اضغط تسجيل.')}catch(e){status('تعذر تحميل المحرك: '+String(e.message||e))}finally{phase='idle';controls()}
 }
 $('load').onclick=loadEngine;
 async function record(){
  if(!engine||phase!=='idle'||!hasTarget(current))return;
+ statusAt('prompt');scrollPanel('prompt-panel');
  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){status('التسجيل يحتاج HTTPS ومتصفحًا يدعم الميكروفون.');return}
  phase='starting';animation++;lastReached=false;showSummary=false;$('reward').hidden=true;silence();cancelSpeech();clearAudio();renderWords(null);gauge(null);status('جارٍ فتح الميكروفون…');controls();
  const item=current,who=profile(),goal=goalFor(item);lastAttemptGoal=goal;
@@ -150,7 +154,7 @@ async function record(){
   stream=await navigator.mediaDevices.getUserMedia({audio:true});const localStream=stream;rec=new MediaRecorder(localStream);const localRec=rec,chunks=[];
   localRec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
   localRec.onstop=async()=>{
-   clearInterval(timer);localStream.getTracks().forEach(t=>t.stop());stream=null;phase='scoring';status('جارٍ تحليل النطق…');controls();let ctx;const begin=performance.now();
+   clearInterval(timer);localStream.getTracks().forEach(t=>t.stop());stream=null;phase='scoring';scoringView();status('جارٍ تحليل النطق…');controls();let ctx;const begin=performance.now();
    try{
     const blob=new Blob(chunks,{type:localRec.mimeType});if(!blob.size)throw Error('لم يتم تسجيل صوت.');
     recordingURL=URL.createObjectURL(blob);$('audio').src=recordingURL;$('audio').hidden=false;
@@ -161,7 +165,7 @@ async function record(){
     const attempt={score:n,goal,date:new Date().toISOString(),completeness:pct(r.completeness),words};
     // Save before animation, so an interrupted animation cannot lose a completed result.
     (who.history[item.id]??=[]).push(attempt);const saved=save();lastReached=n>=goal;lastAttemptGoal=goal;
-    renderWords(attempt);await animateScore(n,goal);const elapsed=((performance.now()-begin)/1000).toFixed(1);
+    gauge(0);scoringView();await new Promise(r=>setTimeout(r,70));await animateScore(n,goal);renderWords(attempt);const elapsed=((performance.now()-begin)/1000).toFixed(1);
     status((n>=who.goal?'حققت الهدف النهائي!':n>=goal?'حققت الهدف المرحلي!':'أعد المحاولة بهدوء.')+' · '+elapsed+' ثانية'+(saved?'':' · تعذر حفظ النتيجة'));
    }catch(e){status('لم يكتمل التقييم: '+String(e.message||e))}finally{if(ctx)try{await ctx.close()}catch{}rec=null;phase='idle';controls()}
   };
@@ -169,7 +173,7 @@ async function record(){
   localRec.start();phase='recording';started=performance.now();status('تحدث الآن · 0 ث');timer=setInterval(()=>{const sec=Math.floor((performance.now()-started)/1000);status('تحدث الآن · '+sec+' ث');if(sec>=90)stopRecord()},250);controls();
  }catch(e){stream?.getTracks().forEach(t=>t.stop());stream=null;rec=null;phase='idle';controls();status('تعذر التسجيل: '+String(e.message||e))}
 }
-function stopRecord(){if(rec?.state==='recording'){clearInterval(timer);unlockSound();phase='scoring';status('جارٍ تحليل النطق…');controls();rec.stop()}}
+function stopRecord(){if(rec?.state==='recording'){clearInterval(timer);unlockSound();phase='scoring';scoringView();status('جارٍ تحليل النطق…');controls();rec.stop()}}
 $('record').onclick=record;$('retry').onclick=record;$('stop').onclick=stopRecord;$('audio').addEventListener('play',()=>{cancelSpeech();silence()});
 window.addEventListener('pagehide',()=>{cancelSpeech();clearInterval(timer);stream?.getTracks().forEach(t=>t.stop())});
 function renderLibrary(){
