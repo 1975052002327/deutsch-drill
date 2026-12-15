@@ -210,3 +210,31 @@ $('import-pack').onchange=async()=>{const input=$('import-pack');try{
  }catch(e){settingsStatus('تعذر الاستيراد: '+String(e.message||e))}finally{input.value=''}};
 $('restore').onchange=async()=>{const input=$('restore');try{const pack=await fileJSON(input),restored=pack?.format==='deutsch-drill-backup-v1'?cleanState(pack.state):null;if(!restored)throw Error('نسخة احتياطية غير صالحة.');if(!confirm('ستستبدل هذه النسخة النتائج والدروس الخاصة الحالية. هل تريد المتابعة؟'))return;state=restored;current=all().find(x=>x.id===profile().position)||builtins[0];libraryLevel=current.level;showSummary=false;const saved=save();render();settingsStatus(saved?'تمت استعادة النسخة الاحتياطية.':'تمت الاستعادة مؤقتًا؛ تعذر الحفظ.')}catch(e){settingsStatus('تعذر الاستعادة: '+String(e.message||e))}finally{input.value=''}};
 save();render();
+
+// Installation and app-shell caching are separate from recording/scoring and local data.
+let installPrompt=null;
+const standalone=()=>window.matchMedia?.('(display-mode: standalone)').matches===true||navigator.standalone===true;
+function updateInstall(){
+ const installed=standalone();
+ $('install-app').disabled=installed;
+ $('install-app').textContent=installed?'✓ التطبيق في وضع مستقل':'تثبيت التطبيق على الهاتف';
+ $('install-status').textContent=installed?'أنت تفتح التطبيق من أيقونته.':installPrompt?'التثبيت جاهز. اضغط الزر.':'إذا لم يظهر طلب التثبيت، افتح قائمة Chrome (⋮) واختر Installer l’application أو Ajouter à l’écran d’accueil.';
+}
+window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;updateInstall()});
+window.addEventListener('appinstalled',()=>{installPrompt=null;$('install-app').disabled=true;$('install-app').textContent='✓ تم التثبيت';$('install-status').textContent='افتح Deutsch Drill من أيقونته على الشاشة الرئيسية.'});
+$('install-app').onclick=async()=>{
+ if(standalone())return;
+ if(!installPrompt){updateInstall();return}
+ const prompt=installPrompt;installPrompt=null;
+ try{await prompt.prompt();const choice=await prompt.userChoice;if(choice.outcome==='accepted'){$('install-status').textContent='تم قبول التثبيت. ابحث عن الأيقونة على الشاشة الرئيسية.';$('install-app').disabled=true}else updateInstall()}
+ catch{updateInstall()}
+};
+updateInstall();
+if(typeof location!=='undefined'){
+ const icon=$('install-icon');icon.src=new URL('./icon-192.png',location.href).href;icon.onload=()=>icon.hidden=false;
+}
+if('serviceWorker' in navigator&&typeof location!=='undefined'){
+ navigator.serviceWorker.register('./sw.js',{scope:'./'}).then(()=>navigator.serviceWorker.ready).then(()=>{
+  $('offline-status').textContent='أصبحت واجهة التطبيق محفوظة على الجهاز. التقييم دون اتصال يتطلب أن تكون ملفات النموذج الألماني محفوظة أيضًا، والاستماع يعتمد على توافر الصوت الألماني على هاتفك.';
+ }).catch(()=>{$('offline-status').textContent='لم يتم حفظ الواجهة للعمل دون اتصال. يمكنك الاستمرار باستخدام التطبيق مع الإنترنت.'});
+}
