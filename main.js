@@ -1,34 +1,208 @@
-import lessons from './targets.json';
+import builtins from './targets.json';
 import {createScorer,to16k} from 'pronunciada';
+
 const $=id=>document.getElementById(id);
-let i=0,scorer,rec,stream,phase='idle',timer,started,repeat=false,history={},url;
-try{history=JSON.parse(localStorage.getItem('drill-v1')||'{}');i=Math.min(lessons.length-1,Math.max(0,Number(localStorage.getItem('drill-position'))||0))}catch{}
-const color=n=>n<50?'#f87171':n<70?'#fb923c':n<80?'#facc15':n<90?'#86efac':'#4ade80';
+const LEVELS=['A1.1','A1.2','A2.1','A2.2','B1.1','B1.2'];
+const KEY='drill-v13';
+const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));
+const pct=n=>Number.isFinite(n)?clamp(Math.round(n*100),0,100):null;
+const color=n=>n==null?'#aab9cf':n<50?'#f87171':n<70?'#fb923c':n<80?'#facc15':n<90?'#86efac':'#4ade80';
+const read=(k,fallback)=>{try{return JSON.parse(localStorage.getItem(k))??fallback}catch{return fallback}};
+const uuid=()=>globalThis.crypto?.randomUUID?.()||('local-'+Date.now()+'-'+Math.random().toString(36).slice(2));
+const safeId=s=>typeof s==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,100}$/.test(s)&&!['constructor','prototype','__proto__'].includes(s);
+const str=(s,max=1000)=>typeof s==='string'?s.trim().slice(0,max):'';
+const hasTarget=x=>x?.target!=null&&typeof x.target==='object'&&Object.keys(x.target).length>0;
+const targetCompatible=x=>hasTarget(x)&&x.target.format==='pronunciada-target'&&x.target.version===1&&x.target.lang==='de'&&x.target.text===x.text&&Array.isArray(x.target.words)&&x.target.words.length>0&&x.target.words.every(w=>typeof w.text==='string'&&Array.isArray(w.syllables)&&typeof w.uncertain==='boolean'&&typeof w.oov==='boolean');
+const fresh=(id,name)=>({id,name,position:builtins[0].id,goal:90,adaptive:false,speed:1,repeats:1,sound:true,history:{}});
+function attemptsOf(value){
+ if(!Array.isArray(value))return [];
+ return value.filter(a=>a&&Number.isFinite(a.score)&&a.score>=0&&a.score<=100).map(a=>({
+   score:Math.round(a.score), goal:Number.isFinite(a.goal)?clamp(Math.round(a.goal),50,100):null, date:str(a.date,40), completeness:Number.isFinite(a.completeness)?clamp(a.completeness,0,100):null,
+   words:Array.isArray(a.words)?a.words.slice(0,200).filter(w=>w&&typeof w.text==='string').map(w=>({text:str(w.text,100),score:Number.isFinite(w.score)?clamp(Math.round(w.score),0,100):null,omitted:!!w.omitted,phones:Array.isArray(w.phones)?w.phones.slice(0,100).filter(p=>p&&typeof p.ipa==='string').map(p=>({ipa:str(p.ipa,30),score:Number.isFinite(p.score)?clamp(Math.round(p.score),0,100):null})):[]})):[]
+ }));
+}
+function cleanProfile(p){
+ if(!p||!safeId(p.id)||!str(p.name,40))return null;
+ const h={};if(p.history&&typeof p.history==='object')for(const [k,v] of Object.entries(p.history))if(safeId(k))h[k]=attemptsOf(v);
+ return {...fresh(p.id,str(p.name,40)),position:safeId(p.position)?p.position:builtins[0].id,goal:clamp(Math.round(Number(p.goal)||90),50,100),adaptive:!!p.adaptive,speed:[.75,1,1.15].includes(Number(p.speed))?Number(p.speed):1,repeats:[1,2,3,5].includes(Number(p.repeats))?Number(p.repeats):1,sound:p.sound!==false,history:h};
+}
+function cleanItem(x){
+ if(!x||!safeId(x.id)||!safeId(x.lesson)||!LEVELS.includes(x.level)||!str(x.title,100)||!str(x.text,500)||x.text.trim().length>500)return null;
+ const item={id:x.id,lesson:x.lesson,level:x.level,title:str(x.title,100),text:str(x.text,500),ipa:str(x.ipa),ar:str(x.ar)};
+ if(targetCompatible(x))item.target=x.target;
+ return item;
+}
+function cleanState(x){
+ if(!x||!Array.isArray(x.profiles)||!Array.isArray(x.extra))return null;
+ const profiles=x.profiles.map(cleanProfile).filter(Boolean).filter((p,i,a)=>a.findIndex(q=>q.id===p.id)===i);
+ if(!profiles.length)return null;
+ const extra=x.extra.map(cleanItem).filter(Boolean).filter((p,i,a)=>!builtins.some(q=>q.id===p.id)&&a.findIndex(q=>q.id===p.id)===i);
+ return {version:13,profiles,extra,active:profiles.some(p=>p.id===x.active)?x.active:profiles[0].id};
+}
+let state=cleanState(read(KEY,null));
+if(!state){
+ const p=fresh('ramadan','Ramadan'),old=read('drill-v1',{});
+ for(let i=0;i<3;i++){const scores=old?.[i];if(Array.isArray(scores))p.history['legacy-'+i]=scores.filter(x=>Number.isFinite(x)&&x>=0&&x<=100).map(score=>({score:Math.round(score),date:'',completeness:null,words:[]}))}
+ try{p.position=builtins[clamp(Number(localStorage.getItem('drill-position'))||0,0,2)]?.id||p.position;p.sound=localStorage.getItem('drill-sound')!=='off'}catch{}
+ state={version:13,active:p.id,profiles:[p],extra:[]};
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(state));return true}catch{return false}}
+const profile=()=>state.profiles.find(p=>p.id===state.active);
+const all=()=>[...builtins,...state.extra];
+const groups=()=>{const map=new Map();for(const x of all()){const k=x.level+'|'+x.lesson;if(!map.has(k))map.set(k,{key:k,level:x.level,title:x.title,items:[]});map.get(k).items.push(x)}return [...map.values()].sort((a,b)=>LEVELS.indexOf(a.level)-LEVELS.indexOf(b.level))};
+let current=all().find(x=>x.id===profile().position)||builtins[0];
+let libraryLevel=current.level,phase='idle',engine=null,rec=null,stream=null,timer=null,started=0,recordingURL=null,activeTab='practice',speechToken=0,fx=null,animation=0,showSummary=false;
+const group=()=>groups().find(g=>g.key===current.level+'|'+current.lesson);
+const hist=(x=current,p=profile())=>p.history[x.id]||[];
+const best=(x=current,p=profile())=>{const h=hist(x,p);return h.length?Math.max(...h.map(a=>a.score)):null};
+const attained=x=>(best(x)??-1)>=profile().goal;
+function goalFor(x=current){const p=profile(),b=best(x);return p.adaptive&&b!==null?Math.min(p.goal,Math.max(Math.min(65,p.goal),b+5)):p.goal}
 const point=(n,r)=>[150-r*Math.cos(n*Math.PI/100),145-r*Math.sin(n*Math.PI/100)];
-for(let n=0;n<100;n+=2){let p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('d',`M${point(n,120)} A120 120 0 0 1 ${point(n+2,120)}`);p.setAttribute('stroke',color(n));p.setAttribute('stroke-width',20);p.setAttribute('fill','none');$('arcs').append(p)}
-const add=(id,label,after)=>{let b=document.createElement('button');b.id=id;b.textContent=label;$(after).after(b);return b};
-add('retry','↻ Noch einmal · أعد المحاولة','stop');add('repeat','🔁 تكرار: إيقاف','listen');
-let sound=true,fx=null,animation=0;
-try{sound=localStorage.getItem('drill-sound')!=='off'}catch{}
-const soundButton=add('sound','', 'repeat');
-function soundLabel(){soundButton.textContent=sound?'🔊 المؤثرات: تشغيل':'🔇 المؤثرات: إيقاف'}
-soundLabel();
-function unlockSound(){if(!sound)return;try{fx??=new AudioContext();if(fx.state==='suspended')fx.resume().catch(()=>{})}catch{}}
-function silence(){if(fx){let old=fx;fx=null;old.close().catch(()=>{})}}
-soundButton.onclick=()=>{sound=!sound;soundLabel();try{localStorage.setItem('drill-sound',sound?'on':'off')}catch{}if(sound){unlockSound();tone(660,0,.12)}else silence()};
-function tone(freq,delay,duration,volume=.045){if(!sound||!fx||fx.state!=='running')return;try{let o=fx.createOscillator(),g=fx.createGain(),t=fx.currentTime+delay;o.type='sine';o.frequency.value=freq;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(volume,t+.025);g.gain.exponentialRampToValueAtTime(.0001,t+duration);o.connect(g);g.connect(fx.destination);o.start(t);o.stop(t+duration+.01)}catch{}}
-function animateScore(n){const token=++animation,start=performance.now(),duration=850;for(let j=0;j<7;j++)tone(250+ j* n*0.65,j*.10,.075,.018);let notes=n>=90?[523,659,784,1047]:n>=80?[523,659,784]:n>=70?[440,587]:n>=50?[392,494]:[392];notes.forEach((f,j)=>tone(f,.87+j*.14,.22));return new Promise(resolve=>{function frame(now){if(token!==animation){resolve();return}let t=Math.min(1,(now-start)/duration);gauge(Math.round(n*(1-(1-t)**2)));if(t<1)requestAnimationFrame(frame);else resolve()}requestAnimationFrame(frame);setTimeout(()=>{if(token===animation)gauge(n);resolve()},1100)})}
-const info=document.createElement('p');info.id='live';info.dir='rtl';$('stop').after(info);info.setAttribute('role','status');
-const progress=document.createElement('progress');progress.hidden=true;progress.style.width='100%';info.after(progress);
-const style=document.createElement('style');style.textContent='body{padding:12px;font-size:16px}h2{font-size:20px;margin:8px 0}p{margin:8px 0}#de{font-size:23px}button{padding:10px;margin:3px;font-size:15px}#g{max-height:150px}audio{width:100%;margin:8px 0}#live{color:#93c5fd;min-height:1.3em}progress{accent-color:#60a5fa}';document.head.append(style);
-function status(s){$('status').textContent=s;info.textContent=s}
-function gauge(n){$('score').textContent=n==null?'—':n+'%';let p=n==null?[150,145]:point(n,100);$('needle').setAttribute('x2',p[0]);$('needle').setAttribute('y2',p[1])}
-function controls(){let h=history[i]||[],idle=phase==='idle';$('record').disabled=!scorer||!idle;$('retry').disabled=!scorer||!idle;$('stop').disabled=phase!=='recording';$('load').disabled=!!scorer||!idle;$('listen').disabled=!idle;soundButton.disabled=!idle;$('repeat').disabled=!idle;$('prev').disabled=!idle||i===0;$('next').disabled=!idle||i===lessons.length-1||!h.some(x=>x>=90);$('history').textContent=`Übung ${i+1}/${lessons.length} · Versuche: ${h.length} · Best: ${h.length?Math.max(...h)+'%':'—'}`;progress.hidden=!['loading','scoring'].includes(phase)}
-function clearAudio(){ $('audio').pause();$('audio').removeAttribute('src');$('audio').load();$('audio').hidden=true;if(url)URL.revokeObjectURL(url);url=null;}
-function render(){animation++;silence();speechSynthesis.cancel();let l=lessons[i];$('de').textContent=l.text;$('ipa').textContent=l.ipa;$('ar').textContent=l.ar;$('words').replaceChildren();clearAudio();let h=history[i]||[];gauge(h.length?h[h.length-1]:null);status(scorer?'المحرك جاهز':'حمّل المحرك أولاً');try{localStorage.setItem('drill-position',String(i))}catch{}controls()}
-$('prev').onclick=()=>{i--;render()};$('next').onclick=()=>{i++;render()};
-function speak(){if(phase!=='idle')return;silence();let u=new SpeechSynthesisUtterance(lessons[i].text);u.lang='de-DE';u.rate=1;let v=speechSynthesis.getVoices().find(v=>v.lang.startsWith('de'));if(v)u.voice=v;u.onend=()=>{if(repeat&&phase==='idle')speak()};speechSynthesis.speak(u)}
-$('listen').onclick=()=>{speechSynthesis.cancel();speak()};$('repeat').onclick=()=>{repeat=!repeat;$('repeat').textContent='🔁 تكرار: '+(repeat?'تشغيل':'إيقاف');speechSynthesis.cancel();if(repeat)speak()};
-$('load').onclick=async()=>{phase='loading';status('جارٍ تحميل النموذج…');controls();try{scorer=await createScorer({lang:'de',threads:1});status('المحرك جاهز')}catch(e){status(String(e))}finally{phase='idle';controls()}};
-async function record(){if(!scorer||phase!=='idle')return;phase='starting';animation++;silence();controls();speechSynthesis.cancel();repeat=false;$('repeat').textContent='🔁 تكرار: إيقاف';clearAudio();$('words').replaceChildren();gauge(null);try{stream=await navigator.mediaDevices.getUserMedia({audio:true});rec=new MediaRecorder(stream);const chunks=[];rec.ondataavailable=e=>chunks.push(e.data);rec.onstop=async()=>{clearInterval(timer);stream.getTracks().forEach(t=>t.stop());phase='scoring';status('جارٍ تحليل النطق…');controls();let ctx;const begin=performance.now();try{let blob=new Blob(chunks,{type:rec.mimeType});url=URL.createObjectURL(blob);$('audio').src=url;$('audio').hidden=false;ctx=new AudioContext();let a=await ctx.decodeAudioData(await blob.arrayBuffer());let samples=await to16k(a);await new Promise(r=>setTimeout(r,80));let r=scorer.score(samples,lessons[i].target);if(!Number.isFinite(r.prob))throw Error('Invalid score');let n=Math.max(0,Math.min(100,Math.round(r.prob*100)));await animateScore(n);(history[i]??=[]).push(n);let saved=true;try{localStorage.setItem('drill-v1',JSON.stringify(history))}catch{saved=false}for(let w of r.words){let d=document.createElement('div');d.className='word';let title=document.createElement('strong');title.textContent=w.text+' '+(w.omitted?'—':Math.round(w.prob*100)+'%');title.style.color=color(w.prob*100);d.append(title,document.createElement('br'));for(let p of w.phones||[]){let s=document.createElement('span');s.textContent=p.ipa+' '+Math.round(p.prob*100)+'%  ';s.style.color=color(p.prob*100);d.append(s)}$('words').append(d)}status((n>=90?'حققت الهدف':'أعد المحاولة')+' · '+((performance.now()-begin)/1000).toFixed(1)+' ثانية'+(saved?'':' · تعذر الحفظ'))}catch(e){status(String(e))}finally{if(ctx)try{await ctx.close()}catch{}phase='idle';controls()}};rec.start();phase='recording';started=performance.now();status('تحدث الآن · 0 ث');timer=setInterval(()=>status('تحدث الآن · '+Math.floor((performance.now()-started)/1000)+' ث'),250);controls()}catch(e){stream?.getTracks().forEach(t=>t.stop());phase='idle';controls();status(String(e))}}
-$('audio').addEventListener('play',silence);$('record').onclick=record;$('retry').onclick=record;$('stop').onclick=()=>{if(rec?.state==='recording'){clearInterval(timer);unlockSound();phase='scoring';controls();rec.stop()}};render();
+for(let n=0;n<100;n+=2){const p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('d',`M${point(n,120)} A120 120 0 0 1 ${point(n+2,120)}`);p.setAttribute('stroke',color(n));p.setAttribute('stroke-width',20);p.setAttribute('fill','none');$('arcs').append(p)}
+function gauge(n){$('score').textContent=n==null?'—':n+'%';$('score').setAttribute('fill',n==null?'#f4f7fb':color(n));const p=n==null?[150,145]:point(n,100);$('needle').setAttribute('x2',p[0]);$('needle').setAttribute('y2',p[1])}
+function status(s){$('status').textContent=s}
+function settingsStatus(s){$('settings-status').textContent=s}
+function silence(){if(fx){const old=fx;fx=null;old.close().catch(()=>{})}}
+function unlockSound(){if(!profile().sound)return;try{fx??=new AudioContext();if(fx.state==='suspended')fx.resume().catch(()=>{})}catch{}}
+function tone(freq,delay,duration,volume=.04){if(!profile().sound||!fx||fx.state!=='running')return;try{const o=fx.createOscillator(),g=fx.createGain(),t=fx.currentTime+delay;o.type='sine';o.frequency.value=freq;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(volume,t+.018);g.gain.exponentialRampToValueAtTime(.0001,t+duration);o.connect(g);g.connect(fx.destination);o.start(t);o.stop(t+duration+.01)}catch{}}
+function animateScore(n,goal){const token=++animation,start=performance.now(),duration=750;for(let j=0;j<7;j++)tone(250+j*n*.65,j*.09,.075,.018);const notes=n>=goal?[523,659,784,1047]:n>=80?[523,659,784]:n>=70?[440,587]:[392,494];notes.forEach((f,j)=>tone(f,.77+j*.13,.20));return new Promise(resolve=>{function frame(now){if(token!==animation){resolve();return}const t=Math.min(1,(now-start)/duration);gauge(Math.round(n*(1-(1-t)**2)));if(t<1)requestAnimationFrame(frame);else resolve()}requestAnimationFrame(frame);setTimeout(()=>{if(token===animation)gauge(n);resolve()},1000)})}
+function cancelSpeech(){speechToken++;try{window.speechSynthesis?.cancel()}catch{}}
+function speak(text,count=1){
+ if(phase!=='idle')return;
+ if(!window.speechSynthesis||!window.SpeechSynthesisUtterance){status('النطق الآلي غير متاح في هذا المتصفح.');return}
+ if(!str(text))return;
+ silence();$('audio').pause();cancelSpeech();const token=speechToken;
+ function once(n){if(token!==speechToken||phase!=='idle'||n<=0)return;const u=new SpeechSynthesisUtterance(text);u.lang='de-DE';u.rate=profile().speed;const voices=speechSynthesis.getVoices();const v=voices.find(v=>v.lang.toLowerCase()==='de-de')||voices.find(v=>v.lang.toLowerCase().startsWith('de'));if(v)u.voice=v;u.onend=()=>{if(n>1)setTimeout(()=>once(n-1),300)};u.onerror=e=>{if(token===speechToken&&e.error!=='interrupted'&&e.error!=='canceled')status('تعذر تشغيل الصوت الألماني. تحقق من أصوات Android.')};speechSynthesis.speak(u)}
+ once(count);
+}
+function clearAudio(){$('audio').pause();$('audio').removeAttribute('src');$('audio').load();$('audio').hidden=true;if(recordingURL)URL.revokeObjectURL(recordingURL);recordingURL=null}
+function renderProfiles(){const el=$('profile');el.replaceChildren();for(const p of state.profiles){const o=document.createElement('option');o.value=p.id;o.textContent=p.name;el.append(o)}el.value=state.active}
+function renderSettings(){const p=profile();$('goal').value=p.goal;$('adaptive').checked=p.adaptive;$('sound').checked=p.sound;$('speed').value=p.speed;$('repeats').value=p.repeats}
+function showTab(tab){if(phase!=='idle')return;cancelSpeech();activeTab=tab;for(const t of ['practice','library','settings']){$(t).hidden=t!==tab;$('tab-'+t).classList.toggle('active',t===tab)}if(tab==='library')renderLibrary();if(tab==='settings')renderSettings()}
+function choose(x){if(phase!=='idle'||!x)return;current=x;libraryLevel=x.level;profile().position=x.id;showSummary=false;const saved=save();render();showTab('practice');if(!saved)status('تعذر حفظ الموضع على الجهاز.')}
+function controls(){
+ const g=group(),idx=g.items.findIndex(x=>x.id===current.id),idle=phase==='idle',h=hist(),b=best(),threshold=goalFor();
+ for(const id of ['profile','tab-practice','tab-library','tab-settings','speed','repeats'])$(id).disabled=!idle;
+ $('record').disabled=!idle||!engine||!hasTarget(current);$('retry').disabled=$('record').disabled;
+ $('stop').disabled=phase!=='recording';$('load').disabled=!idle||!!engine||!hasTarget(current);
+ $('load').textContent=engine?'✓ المحرك جاهز':'تحميل المحرك';
+ $('listen').disabled=!idle;$('listen-stop').disabled=!idle;$('busy').hidden=!['loading','scoring','starting'].includes(phase);
+ $('prev').disabled=!idle||idx===0;
+ // An achieved final goal or explicitly reached interim goal unlocks Weiter, including lesson end.
+ const unlocked=attained(current)||lastReached||(profile().adaptive&&h.some(a=>a.goal!==null&&Number.isFinite(a.goal)&&a.score>=a.goal));
+ $('next').disabled=!idle||!unlocked;
+ $('next').textContent=idx===g.items.length-1?'Ergebnis · نتيجة الدرس':'Weiter · التالي';
+ $('skip').disabled=!idle;$('skip').textContent=idx===g.items.length-1?'عرض نتيجة الدرس دون إتقان هذه الجملة':'تجاوز مؤقتًا · مراجعة لاحقًا';
+ $('attempts').textContent=h.length;$('best').textContent=b===null?'—':b+'%';$('target-score').textContent=(lastReached?lastAttemptGoal:threshold)+'%';
+ $('goal-label').textContent='الهدف النهائي '+profile().goal+'%';
+ $('nav-note').textContent=unlocked?'يمكنك المتابعة أو إعادة المحاولة.':'حقّق الهدف الحالي للمتابعة، أو اختر التجاوز المؤقت.';
+ const n=g.items.filter(attained).length;$('mastered').textContent=`${n}/${g.items.length} متقنة`;$('lesson-progress').style.width=(n/g.items.length*100)+'%';
+ if(showSummary)renderSummary();
+}
+let lastReached=false,lastAttemptGoal=90;
+function renderWords(attempt){
+ $('words').replaceChildren();$('focus-words').replaceChildren();$('focus').hidden=true;$('feedback').textContent='';
+ if(!attempt||!attempt.words.length)return;
+ if(attempt.completeness!==null)$('feedback').textContent='اكتمال النطق بحسب المحرك: '+attempt.completeness+'%';
+ const title=document.createElement('h3');title.textContent='تقييم الكلمات والأصوات';$('words').append(title);
+ const bad=[];
+ for(const w of attempt.words){
+  const d=document.createElement('div');d.className='word';const row=document.createElement('div');row.className='between';row.dir='ltr';const b=document.createElement('button');b.textContent='🔊 '+w.text;b.lang='de';b.onclick=()=>speak(w.text);const score=document.createElement('strong');score.textContent=w.omitted?'لم تُنطق':w.score===null?'—':w.score+'%';score.style.color=color(w.score);row.append(b,score);d.append(row);
+  const phones=document.createElement('div');phones.className='phones';for(const p of w.phones){const s=document.createElement('span');s.className='phone';s.textContent=p.ipa+' '+(p.score===null?'—':p.score+'%');s.style.color=color(p.score);phones.append(s)}d.append(phones);$('words').append(d);
+  if(w.omitted||w.score!==null&&w.score<profile().goal)bad.push(w);
+ }
+ const unique=[...new Map(bad.sort((a,b)=>(a.omitted?-1:a.score??100)-(b.omitted?-1:b.score??100)).map(w=>[w.text,w])).values()].slice(0,8);
+ for(const w of unique){const b=document.createElement('button');b.textContent=w.text+' 🔊';b.dir='ltr';b.onclick=()=>speak(w.text,3);$('focus-words').append(b)}
+ $('focus').hidden=!unique.length;
+}
+function render(){
+ animation++;cancelSpeech();silence();clearAudio();const g=group(),idx=g.items.findIndex(x=>x.id===current.id);
+ $('level').textContent=current.level;$('position').textContent=`الجملة ${idx+1} من ${g.items.length}`;$('lesson-name').textContent=g.title;
+ $('de').textContent=current.text;$('ipa').textContent=current.ipa?'['+current.ipa+']':'';$('ar').textContent=current.ar;
+ $('unprepared').hidden=hasTarget(current);$('reward').hidden=true;
+ const h=hist();lastReached=false;lastAttemptGoal=goalFor();gauge(h.at(-1)?.score??null);renderWords(h.at(-1));
+ status(!hasTarget(current)?'الاستماع فقط حتى تجهيز الهدف الفونيمي.':engine?'المحرك جاهز':'حمّل المحرك قبل أول تسجيل.');
+ renderProfiles();renderSettings();controls();
+}
+function renderSummary(){
+ const g=group(),done=g.items.filter(attained).length,next=groups()[groups().findIndex(s=>s.key===g.key)+1];$('reward').hidden=false;
+ $('reward-title').textContent=done===g.items.length?'🎉 أحسنت! أتقنت الدرس.':'أنهيت جمل الدرس';
+ $('reward-text').textContent=done===g.items.length?`حققت هدف ${profile().goal}% في جميع الجمل.`:`أتقنت ${done} من ${g.items.length}. يمكنك مراجعة الباقي لاحقًا.`;
+ $('next-lesson').hidden=!next;$('review').textContent=done===g.items.length?'أعد الدرس':'راجع غير المتقن';
+}
+function forward(){const g=group(),idx=g.items.findIndex(x=>x.id===current.id);if(idx<g.items.length-1)choose(g.items[idx+1]);else{showSummary=true;renderSummary();$('reward').scrollIntoView({behavior:'smooth',block:'nearest'});if(g.items.every(attained)){unlockSound();[523,659,784,1047].forEach((f,i)=>tone(f,i*.13,.20))}}}
+$('prev').onclick=()=>{const g=group();choose(g.items[g.items.findIndex(x=>x.id===current.id)-1])};
+$('next').onclick=forward;$('skip').onclick=forward;$('reward-library').onclick=()=>showTab('library');
+$('review').onclick=()=>choose(group().items.find(x=>!attained(x))||group().items[0]);
+$('next-lesson').onclick=()=>{const g=groups(),next=g[g.findIndex(x=>x.key===group().key)+1];if(next)choose(next.items.find(x=>!attained(x))||next.items[0])};
+$('listen').onclick=()=>speak(current.text,profile().repeats);$('listen-stop').onclick=cancelSpeech;
+async function loadEngine(){
+ if(engine||phase!=='idle')return;phase='loading';status('جارٍ تحميل المحرك. قد يستغرق التحميل الأول وقتًا.');controls();cancelSpeech();
+ try{engine=await createScorer({lang:'de',threads:1,onProgress:({url,loaded,total})=>{const part=url.includes('model.onnx')?'النموذج':'ملف الألمانية';status(`تحميل ${part}: ${(loaded/1048576).toFixed(1)} MB${total>0?' / '+(total/1048576).toFixed(1)+' MB':''}`)}});status('المحرك جاهز. اضغط تسجيل.')}catch(e){status('تعذر تحميل المحرك: '+String(e.message||e))}finally{phase='idle';controls()}
+}
+$('load').onclick=loadEngine;
+async function record(){
+ if(!engine||phase!=='idle'||!hasTarget(current))return;
+ if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){status('التسجيل يحتاج HTTPS ومتصفحًا يدعم الميكروفون.');return}
+ phase='starting';animation++;lastReached=false;showSummary=false;$('reward').hidden=true;silence();cancelSpeech();clearAudio();renderWords(null);gauge(null);status('جارٍ فتح الميكروفون…');controls();
+ const item=current,who=profile(),goal=goalFor(item);lastAttemptGoal=goal;
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({audio:true});const localStream=stream;rec=new MediaRecorder(localStream);const localRec=rec,chunks=[];
+  localRec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+  localRec.onstop=async()=>{
+   clearInterval(timer);localStream.getTracks().forEach(t=>t.stop());stream=null;phase='scoring';status('جارٍ تحليل النطق…');controls();let ctx;const begin=performance.now();
+   try{
+    const blob=new Blob(chunks,{type:localRec.mimeType});if(!blob.size)throw Error('لم يتم تسجيل صوت.');
+    recordingURL=URL.createObjectURL(blob);$('audio').src=recordingURL;$('audio').hidden=false;
+    ctx=new AudioContext();const a=await ctx.decodeAudioData(await blob.arrayBuffer());const samples=await to16k(a);if(samples.length<1600)throw Error('التسجيل قصير جدًا.');
+    let peak=0;for(let j=0;j<samples.length;j++)peak=Math.max(peak,Math.abs(samples[j]));if(peak<.001)throw Error('لم يظهر صوت واضح في التسجيل.');
+    await new Promise(r=>setTimeout(r,80));const r=engine.score(samples,item.target);const n=pct(r.prob);if(n===null)throw Error('نتيجة غير صالحة');
+    const words=(Array.isArray(r.words)?r.words:[]).map(w=>({text:str(w.text,100),score:pct(w.prob),omitted:!!w.omitted,phones:(Array.isArray(w.phones)?w.phones:[]).map(p=>({ipa:str(p.ipa,30),score:pct(p.prob)}))}));
+    const attempt={score:n,goal,date:new Date().toISOString(),completeness:pct(r.completeness),words};
+    // Save before animation, so an interrupted animation cannot lose a completed result.
+    (who.history[item.id]??=[]).push(attempt);const saved=save();lastReached=n>=goal;lastAttemptGoal=goal;
+    renderWords(attempt);await animateScore(n,goal);const elapsed=((performance.now()-begin)/1000).toFixed(1);
+    status((n>=who.goal?'حققت الهدف النهائي!':n>=goal?'حققت الهدف المرحلي!':'أعد المحاولة بهدوء.')+' · '+elapsed+' ثانية'+(saved?'':' · تعذر حفظ النتيجة'));
+   }catch(e){status('لم يكتمل التقييم: '+String(e.message||e))}finally{if(ctx)try{await ctx.close()}catch{}rec=null;phase='idle';controls()}
+  };
+  localRec.onerror=e=>{status('حدث خطأ في التسجيل: '+(e.error?.message||''));if(localRec.state==='recording')localRec.stop()};
+  localRec.start();phase='recording';started=performance.now();status('تحدث الآن · 0 ث');timer=setInterval(()=>{const sec=Math.floor((performance.now()-started)/1000);status('تحدث الآن · '+sec+' ث');if(sec>=90)stopRecord()},250);controls();
+ }catch(e){stream?.getTracks().forEach(t=>t.stop());stream=null;rec=null;phase='idle';controls();status('تعذر التسجيل: '+String(e.message||e))}
+}
+function stopRecord(){if(rec?.state==='recording'){clearInterval(timer);unlockSound();phase='scoring';status('جارٍ تحليل النطق…');controls();rec.stop()}}
+$('record').onclick=record;$('retry').onclick=record;$('stop').onclick=stopRecord;$('audio').addEventListener('play',()=>{cancelSpeech();silence()});
+window.addEventListener('pagehide',()=>{cancelSpeech();clearInterval(timer);stream?.getTracks().forEach(t=>t.stop())});
+function renderLibrary(){
+ const levels=$('levels');levels.replaceChildren();for(const l of LEVELS){const b=document.createElement('button');b.textContent=l;b.setAttribute('aria-pressed',String(l===libraryLevel));b.onclick=()=>{libraryLevel=l;renderLibrary()};levels.append(b)}
+ $('library-title').textContent='دروس '+libraryLevel;const list=$('lesson-list');list.replaceChildren();
+ for(const g of groups().filter(g=>g.level===libraryLevel)){const b=document.createElement('button');b.className='lesson';const name=document.createElement('span');name.className='name';name.textContent=g.title;const sub=document.createElement('span');sub.className='sub';const count=g.items.filter(attained).length,ready=g.items.filter(hasTarget).length;sub.textContent=`${g.items.length} جمل · ${count} متقنة · ${ready} جاهزة للتقييم`;b.append(name,sub);b.onclick=()=>choose(g.items.find(x=>!attained(x))||g.items[0]);list.append(b)}
+ const attempted=all().filter(x=>hist(x).length),total=all().filter(attained).length;$('library-stats').textContent=`${profile().name}: ${total} متقنة من ${all().length} · ${attempted.length} جملة جُرّبت`;
+ const rev=$('review-list');rev.replaceChildren();const pending=attempted.filter(x=>!attained(x)).sort((a,b)=>best(a)-best(b));
+ if(!pending.length){rev.textContent='لا توجد جمل من محاولات سابقة تحتاج إلى مراجعة.';return}
+ for(const x of pending.slice(0,30)){const b=document.createElement('button');b.className='lesson';const a=document.createElement('span');a.className='name';a.dir='ltr';a.textContent=x.text;const s=document.createElement('span');s.className='sub';s.textContent=x.level+' · أفضل نتيجة '+best(x)+'%';b.append(a,s);b.onclick=()=>choose(x);rev.append(b)}
+}
+for(const t of ['practice','library','settings'])$('tab-'+t).onclick=()=>showTab(t);
+$('profile').onchange=()=>{if(phase!=='idle')return;state.active=$('profile').value;current=all().find(x=>x.id===profile().position)||builtins[0];libraryLevel=current.level;showSummary=false;save();render();showTab(activeTab)};
+$('add-profile').onclick=()=>{const name=str($('new-profile').value,40);if(!name){settingsStatus('اكتب الاسم أولًا.');return}if(state.profiles.some(p=>p.name.toLowerCase()===name.toLowerCase())){settingsStatus('هذا الاسم موجود.');return}const p=fresh(uuid(),name);state.profiles.push(p);state.active=p.id;current=builtins[0];libraryLevel=current.level;showSummary=false;$('new-profile').value='';const saved=save();render();settingsStatus(saved?'تمت إضافة المتدرب.':'أضيف في الجلسة الحالية فقط: تعذر الحفظ.')};
+function updateSettings(){const p=profile();p.goal=clamp(Math.round(Number($('goal').value)||90),50,100);p.adaptive=$('adaptive').checked;p.sound=$('sound').checked;p.speed=Number($('speed').value);p.repeats=Number($('repeats').value);lastReached=false;lastAttemptGoal=goalFor();if(!p.sound)silence();const saved=save();renderSettings();controls();if(!saved)settingsStatus('تعذر حفظ الإعدادات.')}
+for(const id of ['goal','adaptive','sound','speed','repeats'])$(id).onchange=updateSettings;
+$('custom-add').onclick=()=>{const text=str($('custom-text').value,500),level=$('custom-level').value;if(!text){settingsStatus('اكتب الجملة بالألمانية أولًا.');return}if(all().some(x=>x.level===level&&x.text===text)){settingsStatus('هذه الجملة موجودة في هذا المستوى.');return}const x={id:uuid(),level,lesson:'custom-'+level.replace('.',''),title:'جملي الخاصة – Meine Sätze',text,ipa:str($('custom-ipa').value),ar:str($('custom-ar').value)};state.extra.push(x);const saved=save();for(const id of ['custom-text','custom-ipa','custom-ar'])$(id).value='';settingsStatus(saved?'تم الحفظ في المكتبة · جملي الخاصة.':'أضيفت مؤقتًا؛ تعذر الحفظ.')};
+function download(name,data){const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+$('export-pack').onclick=()=>download('Deutsch-Drill-Lessons.json',{format:'deutsch-drill-pack-v1',lessons:all()});
+$('export-pending').onclick=()=>download('Deutsch-Drill-Pending.json',{format:'deutsch-drill-pack-v1',lessons:all().filter(x=>!hasTarget(x))});
+$('backup').onclick=()=>download('Deutsch-Drill-Backup.json',{format:'deutsch-drill-backup-v1',state});
+async function fileJSON(input){const f=input.files?.[0];if(!f)throw Error('لم يتم اختيار ملف.');if(f.size>20*1024*1024)throw Error('حجم الملف أكبر من 20 ميغابايت.');return JSON.parse(await f.text())}
+$('import-pack').onchange=async()=>{const input=$('import-pack');try{
+ const pack=await fileJSON(input),raw=Array.isArray(pack)?pack:pack?.format==='deutsch-drill-pack-v1'?pack.lessons:null;
+ if(!Array.isArray(raw)||!raw.length||raw.length>5000)throw Error('ملف دروس غير صالح.');
+ const entries=raw.map(cleanItem);if(entries.some(x=>!x))throw Error('يوجد درس غير صالح. لم يتم تغيير المكتبة.');
+ let added=0,updated=0,ignored=0;
+ for(const x of entries){const b=builtins.find(y=>y.id===x.id);if(b){ignored++;continue}
+  const index=state.extra.findIndex(y=>y.id===x.id);
+  if(index>=0){const prev=state.extra[index];if(prev.text===x.text&&hasTarget(x)){state.extra[index]={...prev,target:x.target,ipa:x.ipa||prev.ipa,ar:x.ar||prev.ar};updated++}else ignored++;continue}
+  state.extra.push(x);added++;
+ }
+ const saved=save();settingsStatus(`أضيفت ${added} جملة · جُهّزت ${updated} جملة · تم تجاهل ${ignored} مكررة أو متعارضة.`+(saved?'':' تعذر الحفظ.'));if(current.id){current=all().find(x=>x.id===current.id)||current;render()}
+ }catch(e){settingsStatus('تعذر الاستيراد: '+String(e.message||e))}finally{input.value=''}};
+$('restore').onchange=async()=>{const input=$('restore');try{const pack=await fileJSON(input),restored=pack?.format==='deutsch-drill-backup-v1'?cleanState(pack.state):null;if(!restored)throw Error('نسخة احتياطية غير صالحة.');if(!confirm('ستستبدل هذه النسخة النتائج والدروس الخاصة الحالية. هل تريد المتابعة؟'))return;state=restored;current=all().find(x=>x.id===profile().position)||builtins[0];libraryLevel=current.level;showSummary=false;const saved=save();render();settingsStatus(saved?'تمت استعادة النسخة الاحتياطية.':'تمت الاستعادة مؤقتًا؛ تعذر الحفظ.')}catch(e){settingsStatus('تعذر الاستعادة: '+String(e.message||e))}finally{input.value=''}};
+save();render();

@@ -1,1 +1,569 @@
-[{"text":"Ich möchte besser Deutsch sprechen.","ipa":"ɪç ˈmœçtə ˈbɛsɐ dɔʏtʃ ˈʃpʁɛçn̩","ar":"أريد أن أتحدث الألمانية بشكل أفضل."},{"text":"Obwohl es schwierig ist, gebe ich nicht auf.","ipa":"ɔpˈvoːl ɛs ˈʃviːʁɪç ɪst ˈɡeːbə ɪç nɪçt aʊf","ar":"رغم أن الأمر صعب، لا أستسلم."},{"text":"Ich versuche, meine Aussprache zu verbessern.","ipa":"ɪç fɛɐ̯ˈzuːxə ˈmaɪnə ˈaʊsʃpʁaːxə tsuː fɛɐ̯ˈbɛsɐn","ar":"أحاول تحسين نطقي."}]
+[
+  {
+    "text": "Ich möchte besser Deutsch sprechen.",
+    "ipa": "ɪç ˈmœçtə ˈbɛsɐ dɔʏtʃ ˈʃpʁɛçn̩",
+    "ar": "أريد أن أتحدث الألمانية بشكل أفضل.",
+    "id": "legacy-0",
+    "level": "B1.1",
+    "lesson": "b11-start",
+    "title": "التدريب الأول – Motivation"
+  },
+  {
+    "text": "Obwohl es schwierig ist, gebe ich nicht auf.",
+    "ipa": "ɔpˈvoːl ɛs ˈʃviːʁɪç ɪst ˈɡeːbə ɪç nɪçt aʊf",
+    "ar": "رغم أن الأمر صعب، لا أستسلم.",
+    "id": "legacy-1",
+    "level": "B1.1",
+    "lesson": "b11-start",
+    "title": "التدريب الأول – Motivation"
+  },
+  {
+    "text": "Ich versuche, meine Aussprache zu verbessern.",
+    "ipa": "ɪç fɛɐ̯ˈzuːxə ˈmaɪnə ˈaʊsʃpʁaːxə tsuː fɛɐ̯ˈbɛsɐn",
+    "ar": "أحاول تحسين نطقي.",
+    "id": "legacy-2",
+    "level": "B1.1",
+    "lesson": "b11-start",
+    "title": "التدريب الأول – Motivation"
+  },
+  {
+    "id": "a11-intro-1",
+    "level": "A1.1",
+    "lesson": "a11-intro",
+    "title": "التعارف – Sich vorstellen",
+    "text": "Guten Morgen!",
+    "ipa": "ˈɡuːtn̩ ˈmɔʁɡn̩",
+    "ar": "صباح الخير!"
+  },
+  {
+    "id": "a11-intro-2",
+    "level": "A1.1",
+    "lesson": "a11-intro",
+    "title": "التعارف – Sich vorstellen",
+    "text": "Ich heiße Ramadan.",
+    "ipa": "ɪç ˈhaɪsə ʁamaˈdaːn",
+    "ar": "اسمي رمضان."
+  },
+  {
+    "id": "a11-intro-3",
+    "level": "A1.1",
+    "lesson": "a11-intro",
+    "title": "التعارف – Sich vorstellen",
+    "text": "Ich komme aus Syrien.",
+    "ipa": "ɪç ˈkɔmə aʊs ˈzyːʁi̯ən",
+    "ar": "أنا من سوريا."
+  },
+  {
+    "id": "a11-intro-4",
+    "level": "A1.1",
+    "lesson": "a11-intro",
+    "title": "التعارف – Sich vorstellen",
+    "text": "Ich wohne in Luxemburg.",
+    "ipa": "ɪç ˈvoːnə ɪn ˈlʊksm̩bʊʁk",
+    "ar": "أسكن في لوكسمبورغ."
+  },
+  {
+    "id": "a11-intro-5",
+    "level": "A1.1",
+    "lesson": "a11-intro",
+    "title": "التعارف – Sich vorstellen",
+    "text": "Wie geht es Ihnen?",
+    "ipa": "viː ɡeːt ɛs ˈiːnən",
+    "ar": "كيف حالكم؟"
+  },
+  {
+    "id": "a11-day-1",
+    "level": "A1.1",
+    "lesson": "a11-day",
+    "title": "الحياة اليومية – Alltag",
+    "text": "Ich stehe um sechs Uhr auf.",
+    "ipa": "ɪç ˈʃteːə ʊm zɛks uːɐ̯ aʊf",
+    "ar": "أستيقظ في الساعة السادسة."
+  },
+  {
+    "id": "a11-day-2",
+    "level": "A1.1",
+    "lesson": "a11-day",
+    "title": "الحياة اليومية – Alltag",
+    "text": "Ich trinke gern Kaffee.",
+    "ipa": "ɪç ˈtʁɪŋkə ɡɛʁn ˈkafe",
+    "ar": "أحب شرب القهوة."
+  },
+  {
+    "id": "a11-day-3",
+    "level": "A1.1",
+    "lesson": "a11-day",
+    "title": "الحياة اليومية – Alltag",
+    "text": "Heute habe ich Zeit.",
+    "ipa": "ˈhɔʏtə ˈhaːbə ɪç tsaɪt",
+    "ar": "لدي وقت اليوم."
+  },
+  {
+    "id": "a11-day-4",
+    "level": "A1.1",
+    "lesson": "a11-day",
+    "title": "الحياة اليومية – Alltag",
+    "text": "Am Abend sehe ich fern.",
+    "ipa": "am ˈaːbn̩t ˈzeːə ɪç fɛʁn",
+    "ar": "أشاهد التلفاز مساءً."
+  },
+  {
+    "id": "a11-day-5",
+    "level": "A1.1",
+    "lesson": "a11-day",
+    "title": "الحياة اليومية – Alltag",
+    "text": "Ich gehe jetzt nach Hause.",
+    "ipa": "ɪç ˈɡeːə jɛtst naːx ˈhaʊzə",
+    "ar": "أذهب إلى المنزل الآن."
+  },
+  {
+    "id": "a12-shop-1",
+    "level": "A1.2",
+    "lesson": "a12-shop",
+    "title": "التسوق – Einkaufen",
+    "text": "Was kostet das Brot?",
+    "ipa": "vas ˈkɔstət das bʁoːt",
+    "ar": "كم ثمن الخبز؟"
+  },
+  {
+    "id": "a12-shop-2",
+    "level": "A1.2",
+    "lesson": "a12-shop",
+    "title": "التسوق – Einkaufen",
+    "text": "Ich hätte gern ein Kilo Äpfel.",
+    "ipa": "ɪç ˈhɛtə ɡɛʁn aɪn ˈkiːlo ˈɛpfl̩",
+    "ar": "أود كيلوغرامًا من التفاح."
+  },
+  {
+    "id": "a12-shop-3",
+    "level": "A1.2",
+    "lesson": "a12-shop",
+    "title": "التسوق – Einkaufen",
+    "text": "Kann ich mit Karte bezahlen?",
+    "ipa": "kan ɪç mɪt ˈkaʁtə bəˈtsaːlən",
+    "ar": "هل يمكنني الدفع بالبطاقة؟"
+  },
+  {
+    "id": "a12-shop-4",
+    "level": "A1.2",
+    "lesson": "a12-shop",
+    "title": "التسوق – Einkaufen",
+    "text": "Das ist mir zu teuer.",
+    "ipa": "das ɪst miːɐ̯ tsuː ˈtɔʏɐ",
+    "ar": "هذا غالٍ جدًا بالنسبة إليّ."
+  },
+  {
+    "id": "a12-shop-5",
+    "level": "A1.2",
+    "lesson": "a12-shop",
+    "title": "التسوق – Einkaufen",
+    "text": "Ich brauche eine Tüte.",
+    "ipa": "ɪç ˈbʁaʊxə ˈaɪnə ˈtyːtə",
+    "ar": "أحتاج إلى كيس."
+  },
+  {
+    "id": "a12-family-1",
+    "level": "A1.2",
+    "lesson": "a12-family",
+    "title": "العائلة – Familie",
+    "text": "Meine Kinder gehen zur Schule.",
+    "ipa": "ˈmaɪnə ˈkɪndɐ ˈɡeːən tsuːɐ̯ ˈʃuːlə",
+    "ar": "يذهب أطفالي إلى المدرسة."
+  },
+  {
+    "id": "a12-family-2",
+    "level": "A1.2",
+    "lesson": "a12-family",
+    "title": "العائلة – Familie",
+    "text": "Wir wohnen zusammen.",
+    "ipa": "viːɐ̯ ˈvoːnən tsuˈzamən",
+    "ar": "نسكن معًا."
+  },
+  {
+    "id": "a12-family-3",
+    "level": "A1.2",
+    "lesson": "a12-family",
+    "title": "العائلة – Familie",
+    "text": "Meine Tochter liest ein Buch.",
+    "ipa": "ˈmaɪnə ˈtɔxtɐ liːst aɪn buːx",
+    "ar": "تقرأ ابنتي كتابًا."
+  },
+  {
+    "id": "a12-family-4",
+    "level": "A1.2",
+    "lesson": "a12-family",
+    "title": "العائلة – Familie",
+    "text": "Am Sonntag kochen wir zusammen.",
+    "ipa": "am ˈzɔntaːk ˈkɔxn̩ viːɐ̯ tsuˈzamən",
+    "ar": "نطبخ معًا يوم الأحد."
+  },
+  {
+    "id": "a12-family-5",
+    "level": "A1.2",
+    "lesson": "a12-family",
+    "title": "العائلة – Familie",
+    "text": "Ich helfe meinen Kindern.",
+    "ipa": "ɪç ˈhɛlfə ˈmaɪnən ˈkɪndɐn",
+    "ar": "أساعد أطفالي."
+  },
+  {
+    "id": "a21-travel-1",
+    "level": "A2.1",
+    "lesson": "a21-travel",
+    "title": "السفر والمواصلات – Unterwegs",
+    "text": "Wo fährt der Bus nach Luxemburg ab?",
+    "ipa": "voː fɛːɐ̯t deːɐ̯ bʊs naːx ˈlʊksm̩bʊʁk ap",
+    "ar": "من أين تنطلق الحافلة إلى لوكسمبورغ؟"
+  },
+  {
+    "id": "a21-travel-2",
+    "level": "A2.1",
+    "lesson": "a21-travel",
+    "title": "السفر والمواصلات – Unterwegs",
+    "text": "Ich muss am Bahnhof umsteigen.",
+    "ipa": "ɪç mʊs am ˈbaːnhoːf ˈʊmʃtaɪɡn̩",
+    "ar": "يجب أن أبدل وسيلة النقل في المحطة."
+  },
+  {
+    "id": "a21-travel-3",
+    "level": "A2.1",
+    "lesson": "a21-travel",
+    "title": "السفر والمواصلات – Unterwegs",
+    "text": "Der Zug hat zehn Minuten Verspätung.",
+    "ipa": "deːɐ̯ tsuːk hat tseːn miˈnuːtn̩ fɛɐ̯ˈʃpɛːtʊŋ",
+    "ar": "القطار متأخر عشر دقائق."
+  },
+  {
+    "id": "a21-travel-4",
+    "level": "A2.1",
+    "lesson": "a21-travel",
+    "title": "السفر والمواصلات – Unterwegs",
+    "text": "Ich habe gestern eine Fahrkarte gekauft.",
+    "ipa": "ɪç ˈhaːbə ˈɡɛstɐn ˈaɪnə ˈfaːɐ̯kaʁtə ɡəˈkaʊft",
+    "ar": "اشتريت تذكرة أمس."
+  },
+  {
+    "id": "a21-travel-5",
+    "level": "A2.1",
+    "lesson": "a21-travel",
+    "title": "السفر والمواصلات – Unterwegs",
+    "text": "Könnten Sie mir bitte den Weg zeigen?",
+    "ipa": "ˈkœntn̩ ziː miːɐ̯ ˈbɪtə deːn veːk ˈtsaɪɡn̩",
+    "ar": "هلا أرشدتموني إلى الطريق؟"
+  },
+  {
+    "id": "a21-past-1",
+    "level": "A2.1",
+    "lesson": "a21-past",
+    "title": "الماضي – Perfekt und Präteritum",
+    "text": "Gestern war ich beim Arzt.",
+    "ipa": "ˈɡɛstɐn vaːɐ̯ ɪç baɪm aːʁtst",
+    "ar": "كنت عند الطبيب أمس."
+  },
+  {
+    "id": "a21-past-2",
+    "level": "A2.1",
+    "lesson": "a21-past",
+    "title": "الماضي – Perfekt und Präteritum",
+    "text": "Ich bin früh aufgestanden.",
+    "ipa": "ɪç bɪn fʁyː ˈaʊfɡəʃtandn̩",
+    "ar": "استيقظت مبكرًا."
+  },
+  {
+    "id": "a21-past-3",
+    "level": "A2.1",
+    "lesson": "a21-past",
+    "title": "الماضي – Perfekt und Präteritum",
+    "text": "Wir haben einen Film gesehen.",
+    "ipa": "viːɐ̯ ˈhaːbn̩ ˈaɪnən fɪlm ɡəˈzeːən",
+    "ar": "شاهدنا فيلمًا."
+  },
+  {
+    "id": "a21-past-4",
+    "level": "A2.1",
+    "lesson": "a21-past",
+    "title": "الماضي – Perfekt und Präteritum",
+    "text": "Früher hatte ich mehr Freizeit.",
+    "ipa": "ˈfʁyːɐ ˈhatə ɪç meːɐ̯ ˈfʁaɪtsaɪt",
+    "ar": "كان لدي وقت فراغ أكثر سابقًا."
+  },
+  {
+    "id": "a21-past-5",
+    "level": "A2.1",
+    "lesson": "a21-past",
+    "title": "الماضي – Perfekt und Präteritum",
+    "text": "Ich konnte gestern nicht kommen.",
+    "ipa": "ɪç ˈkɔntə ˈɡɛstɐn nɪçt ˈkɔmən",
+    "ar": "لم أستطع المجيء أمس."
+  },
+  {
+    "id": "a22-appointment-1",
+    "level": "A2.2",
+    "lesson": "a22-appointment",
+    "title": "المواعيد – Termine",
+    "text": "Ich möchte einen Termin vereinbaren.",
+    "ipa": "ɪç ˈmœçtə ˈaɪnən tɛʁˈmiːn fɛɐ̯ˈaɪnbaːʁən",
+    "ar": "أريد تحديد موعد."
+  },
+  {
+    "id": "a22-appointment-2",
+    "level": "A2.2",
+    "lesson": "a22-appointment",
+    "title": "المواعيد – Termine",
+    "text": "Haben Sie am Montag noch Zeit?",
+    "ipa": "ˈhaːbn̩ ziː am ˈmoːntaːk nɔx tsaɪt",
+    "ar": "هل لديكم وقت يوم الاثنين؟"
+  },
+  {
+    "id": "a22-appointment-3",
+    "level": "A2.2",
+    "lesson": "a22-appointment",
+    "title": "المواعيد – Termine",
+    "text": "Leider muss ich den Termin verschieben.",
+    "ipa": "ˈlaɪdɐ mʊs ɪç deːn tɛʁˈmiːn fɛɐ̯ˈʃiːbn̩",
+    "ar": "للأسف يجب أن أؤجل الموعد."
+  },
+  {
+    "id": "a22-appointment-4",
+    "level": "A2.2",
+    "lesson": "a22-appointment",
+    "title": "المواعيد – Termine",
+    "text": "Können Sie mir eine E-Mail schicken?",
+    "ipa": "ˈkœnən ziː miːɐ̯ ˈaɪnə ˈiːmeːl ˈʃɪkn̩",
+    "ar": "هل يمكنكم إرسال بريد إلكتروني إليّ؟"
+  },
+  {
+    "id": "a22-appointment-5",
+    "level": "A2.2",
+    "lesson": "a22-appointment",
+    "title": "المواعيد – Termine",
+    "text": "Vielen Dank für Ihre Hilfe.",
+    "ipa": "ˈfiːlən daŋk fyːɐ̯ ˈiːʁə ˈhɪlfə",
+    "ar": "شكرًا جزيلًا على مساعدتكم."
+  },
+  {
+    "id": "a22-learning-1",
+    "level": "A2.2",
+    "lesson": "a22-learning",
+    "title": "التعلم – Deutschkurs",
+    "text": "Ich lerne Deutsch, weil ich hier lebe.",
+    "ipa": "ɪç ˈlɛʁnə dɔʏtʃ vaɪl ɪç hiːɐ̯ ˈleːbə",
+    "ar": "أتعلم الألمانية لأنني أعيش هنا."
+  },
+  {
+    "id": "a22-learning-2",
+    "level": "A2.2",
+    "lesson": "a22-learning",
+    "title": "التعلم – Deutschkurs",
+    "text": "Ich hoffe, dass ich bald besser spreche.",
+    "ipa": "ɪç ˈhɔfə das ɪç balt ˈbɛsɐ ˈʃpʁɛçə",
+    "ar": "آمل أن أتحدث بشكل أفضل قريبًا."
+  },
+  {
+    "id": "a22-learning-3",
+    "level": "A2.2",
+    "lesson": "a22-learning",
+    "title": "التعلم – Deutschkurs",
+    "text": "Wenn ich Zeit habe, wiederhole ich die Wörter.",
+    "ipa": "vɛn ɪç tsaɪt ˈhaːbə viːdɐˈhoːlə ɪç diː ˈvœʁtɐ",
+    "ar": "عندما أجد وقتًا أكرر الكلمات."
+  },
+  {
+    "id": "a22-learning-4",
+    "level": "A2.2",
+    "lesson": "a22-learning",
+    "title": "التعلم – Deutschkurs",
+    "text": "Sprechen fällt mir schwer.",
+    "ipa": "ˈʃpʁɛçn̩ fɛlt miːɐ̯ ʃveːɐ̯",
+    "ar": "التحدث صعب بالنسبة إليّ."
+  },
+  {
+    "id": "a22-learning-5",
+    "level": "A2.2",
+    "lesson": "a22-learning",
+    "title": "التعلم – Deutschkurs",
+    "text": "Ich übe jeden Tag ein bisschen.",
+    "ipa": "ɪç ˈyːbə ˈjeːdn̩ taːk aɪn ˈbɪsçən",
+    "ar": "أتدرب قليلًا كل يوم."
+  },
+  {
+    "id": "b11-work-1",
+    "level": "B1.1",
+    "lesson": "b11-work",
+    "title": "العمل – Beruf",
+    "text": "Ich habe viele Jahre als Lehrer gearbeitet.",
+    "ipa": "ɪç ˈhaːbə ˈfiːlə ˈjaːʁə als ˈleːʁɐ ɡəˈaʁbaɪtət",
+    "ar": "عملت مدرسًا سنوات عديدة."
+  },
+  {
+    "id": "b11-work-2",
+    "level": "B1.1",
+    "lesson": "b11-work",
+    "title": "العمل – Beruf",
+    "text": "Ich interessiere mich für eine Stelle im öffentlichen Dienst.",
+    "ipa": "ɪç ɪntəʁɛˈsiːʁə mɪç fyːɐ̯ ˈaɪnə ˈʃtɛlə ɪm ˈœfn̩tlɪçn̩ diːnst",
+    "ar": "أهتم بوظيفة في القطاع العام."
+  },
+  {
+    "id": "b11-work-3",
+    "level": "B1.1",
+    "lesson": "b11-work",
+    "title": "العمل – Beruf",
+    "text": "Ich würde gern meine Sprachkenntnisse verbessern.",
+    "ipa": "ɪç ˈvʏʁdə ɡɛʁn ˈmaɪnə ˈʃpʁaːxkɛntnɪsə fɛɐ̯ˈbɛsɐn",
+    "ar": "أود تحسين مهاراتي اللغوية."
+  },
+  {
+    "id": "b11-work-4",
+    "level": "B1.1",
+    "lesson": "b11-work",
+    "title": "العمل – Beruf",
+    "text": "Es ist wichtig, sich gut vorzubereiten.",
+    "ipa": "ɛs ɪst ˈvɪçtɪç zɪç ɡuːt ˈfoːɐ̯tsubəʁaɪtn̩",
+    "ar": "من المهم الاستعداد جيدًا."
+  },
+  {
+    "id": "b11-work-5",
+    "level": "B1.1",
+    "lesson": "b11-work",
+    "title": "العمل – Beruf",
+    "text": "Ich freue mich auf das Vorstellungsgespräch.",
+    "ipa": "ɪç ˈfʁɔʏə mɪç aʊf das ˈfoːɐ̯ʃtɛlʊŋsɡəʃpʁɛːç",
+    "ar": "أتطلع إلى مقابلة العمل."
+  },
+  {
+    "id": "b11-opinion-1",
+    "level": "B1.1",
+    "lesson": "b11-opinion",
+    "title": "التعبير عن الرأي – Meinung",
+    "text": "Meiner Meinung nach ist Übung besonders wichtig.",
+    "ipa": "ˈmaɪnɐ ˈmaɪnʊŋ naːx ɪst ˈyːbʊŋ bəˈzɔndɐs ˈvɪçtɪç",
+    "ar": "في رأيي التدريب مهم بشكل خاص."
+  },
+  {
+    "id": "b11-opinion-2",
+    "level": "B1.1",
+    "lesson": "b11-opinion",
+    "title": "التعبير عن الرأي – Meinung",
+    "text": "Ich bin damit einverstanden.",
+    "ipa": "ɪç bɪn daˈmɪt ˈaɪnfɛɐ̯ʃtandn̩",
+    "ar": "أنا موافق على ذلك."
+  },
+  {
+    "id": "b11-opinion-3",
+    "level": "B1.1",
+    "lesson": "b11-opinion",
+    "title": "التعبير عن الرأي – Meinung",
+    "text": "Einerseits ist es schwierig, andererseits macht es Spaß.",
+    "ipa": "ˈaɪnɐzaɪts ɪst ɛs ˈʃviːʁɪç ˈandəʁɐzaɪts maxt ɛs ʃpaːs",
+    "ar": "من جهة هو صعب، ومن جهة أخرى ممتع."
+  },
+  {
+    "id": "b11-opinion-4",
+    "level": "B1.1",
+    "lesson": "b11-opinion",
+    "title": "التعبير عن الرأي – Meinung",
+    "text": "Ich glaube, dass wir eine Lösung finden können.",
+    "ipa": "ɪç ˈɡlaʊbə das viːɐ̯ ˈaɪnə ˈløːzʊŋ ˈfɪndn̩ ˈkœnən",
+    "ar": "أعتقد أننا نستطيع إيجاد حل."
+  },
+  {
+    "id": "b11-opinion-5",
+    "level": "B1.1",
+    "lesson": "b11-opinion",
+    "title": "التعبير عن الرأي – Meinung",
+    "text": "Wie sehen Sie das?",
+    "ipa": "viː ˈzeːən ziː das",
+    "ar": "ما رأيكم في ذلك؟"
+  },
+  {
+    "id": "b12-together-1",
+    "level": "B1.2",
+    "lesson": "b12-together",
+    "title": "التعايش – Miteinander",
+    "text": "Auch wenn wir verschieden sind, können wir uns gegenseitig helfen.",
+    "ipa": "aʊx vɛn viːɐ̯ fɛɐ̯ˈʃiːdn̩ zɪnt ˈkœnən viːɐ̯ ʊns ˈɡeːɡn̩zaɪtɪç ˈhɛlfn̩",
+    "ar": "حتى لو كنا مختلفين، يمكننا أن نساعد بعضنا بعضًا."
+  },
+  {
+    "id": "b12-together-2",
+    "level": "B1.2",
+    "lesson": "b12-together",
+    "title": "التعايش – Miteinander",
+    "text": "Wir sollten einander respektieren.",
+    "ipa": "viːɐ̯ ˈzɔltn̩ aɪnˈandɐ ʁɛspɛkˈtiːʁən",
+    "ar": "ينبغي أن نحترم بعضنا بعضًا."
+  },
+  {
+    "id": "b12-together-3",
+    "level": "B1.2",
+    "lesson": "b12-together",
+    "title": "التعايش – Miteinander",
+    "text": "Um Missverständnisse zu vermeiden, müssen wir miteinander sprechen.",
+    "ipa": "ʊm ˈmɪsfɛɐ̯ʃtɛntnɪsə tsuː fɛɐ̯ˈmaɪdn̩ ˈmʏsn̩ viːɐ̯ mɪtaɪnˈandɐ ˈʃpʁɛçn̩",
+    "ar": "لتجنب سوء الفهم علينا أن نتحدث بعضنا مع بعض."
+  },
+  {
+    "id": "b12-together-4",
+    "level": "B1.2",
+    "lesson": "b12-together",
+    "title": "التعايش – Miteinander",
+    "text": "Die Nachbarn, denen ich helfe, sind sehr freundlich.",
+    "ipa": "diː ˈnaːxbaʁn ˈdeːnən ɪç ˈhɛlfə zɪnt zeːɐ̯ ˈfʁɔʏntlɪç",
+    "ar": "الجيران الذين أساعدهم لطفاء جدًا."
+  },
+  {
+    "id": "b12-together-5",
+    "level": "B1.2",
+    "lesson": "b12-together",
+    "title": "التعايش – Miteinander",
+    "text": "Ich finde es schön, wenn Menschen zusammenhalten.",
+    "ipa": "ɪç ˈfɪndə ɛs ʃøːn vɛn ˈmɛnʃn̩ tsuˈzamənˌhaltn̩",
+    "ar": "أرى أنه جميل أن يتكاتف الناس."
+  },
+  {
+    "id": "b12-money-1",
+    "level": "B1.2",
+    "lesson": "b12-money",
+    "title": "المال والمدينة – Geld und Stadt",
+    "text": "Je mehr ich übe, desto sicherer spreche ich.",
+    "ipa": "jeː meːɐ̯ ɪç ˈyːbə ˈdɛsto ˈzɪçɐʁɐ ˈʃpʁɛçə ɪç",
+    "ar": "كلما تدربت أكثر تحدثت بثقة أكبر."
+  },
+  {
+    "id": "b12-money-2",
+    "level": "B1.2",
+    "lesson": "b12-money",
+    "title": "المال والمدينة – Geld und Stadt",
+    "text": "Ich möchte ein Konto eröffnen.",
+    "ipa": "ɪç ˈmœçtə aɪn ˈkɔnto ɛɐ̯ˈʔœfnən",
+    "ar": "أريد فتح حساب مصرفي."
+  },
+  {
+    "id": "b12-money-3",
+    "level": "B1.2",
+    "lesson": "b12-money",
+    "title": "المال والمدينة – Geld und Stadt",
+    "text": "Kann man hier kostenlos Geld abheben?",
+    "ipa": "kan man hiːɐ̯ ˈkɔstn̩loːs ɡɛlt ˈapheːbn̩",
+    "ar": "هل يمكن سحب المال هنا مجانًا؟"
+  },
+  {
+    "id": "b12-money-4",
+    "level": "B1.2",
+    "lesson": "b12-money",
+    "title": "المال والمدينة – Geld und Stadt",
+    "text": "Die Häuser, in denen wir wohnen, sind unterschiedlich alt.",
+    "ipa": "diː ˈhɔʏzɐ ɪn ˈdeːnən viːɐ̯ ˈvoːnən zɪnt ˈʊntɐʃiːtlɪç alt",
+    "ar": "المنازل التي نسكن فيها متفاوتة العمر."
+  },
+  {
+    "id": "b12-money-5",
+    "level": "B1.2",
+    "lesson": "b12-money",
+    "title": "المال والمدينة – Geld und Stadt",
+    "text": "Für mich spielt die Lebensqualität eine große Rolle.",
+    "ipa": "fyːɐ̯ mɪç ʃpiːlt diː ˈleːbn̩skvaliˌtɛːt ˈaɪnə ˈɡʁoːsə ˈʁɔlə",
+    "ar": "تلعب جودة الحياة دورًا كبيرًا بالنسبة إليّ."
+  }
+]

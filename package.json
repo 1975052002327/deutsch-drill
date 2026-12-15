@@ -1,1 +1,13 @@
-{"name":"deutsch-drill-ramadan","private":true,"type":"module","scripts":{"dev":"vite --host 0.0.0.0","build":"vite build"},"dependencies":{"pronunciada":"latest","vite":"^6.0.0"}}
+{
+  "name": "deutsch-drill-ramadan",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "pronunciada": "1.4.0",
+    "vite": "^6.0.0"
+  }
+}
