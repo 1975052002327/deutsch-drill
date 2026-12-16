@@ -2,6 +2,7 @@ import builtins from './targets.json';
 import {createScorer,to16k} from 'pronunciada';
 
 const $=id=>document.getElementById(id);
+async function boot(){
 const LEVELS=['A1.1','A1.2','A2.1','A2.2','B1.1','B1.2'];
 const KEY='drill-v13';
 const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));
@@ -39,14 +40,93 @@ function cleanState(x){
  const extra=x.extra.map(cleanItem).filter(Boolean).filter((p,i,a)=>!builtins.some(q=>q.id===p.id)&&a.findIndex(q=>q.id===p.id)===i);
  return {version:13,profiles,extra,active:profiles.some(p=>p.id===x.active)?x.active:profiles[0].id};
 }
-let state=cleanState(read(KEY,null));
-if(!state){
+// V1.6: leave the old localStorage value intact. Import it only if the
+// IndexedDB state does not already exist. Never reset data after a read error.
+const STATE_DB='deutsch-drill-state';
+const STATE_STORE='state';
+const STATE_KEY='current';
+function fromLegacy(){
+ const raw=localStorage.getItem(KEY);
+ if(raw!==null){
+  const original=JSON.parse(raw), migrated=cleanState(original);
+  if(!migrated||migrated.extra.length!==original.extra.length||migrated.profiles.length!==original.profiles.length)
+   throw Error('تعذر التحقق من بيانات الإصدار السابق. لم تُحذف البيانات الأصلية.');
+  return {state:migrated,migrated:true};
+ }
  const p=fresh('ramadan','Ramadan'),old=read('drill-v1',{});
  for(let i=0;i<3;i++){const scores=old?.[i];if(Array.isArray(scores))p.history['legacy-'+i]=scores.filter(x=>Number.isFinite(x)&&x>=0&&x<=100).map(score=>({score:Math.round(score),date:'',completeness:null,words:[]}))}
- try{p.position=builtins[clamp(Number(localStorage.getItem('drill-position'))||0,0,2)]?.id||p.position;p.sound=localStorage.getItem('drill-sound')!=='off'}catch{}
- state={version:13,active:p.id,profiles:[p],extra:[]};
+ p.position=builtins[clamp(Number(localStorage.getItem('drill-position'))||0,0,2)]?.id||p.position;
+ p.sound=localStorage.getItem('drill-sound')!=='off';
+ return {state:{version:13,active:p.id,profiles:[p],extra:[]},migrated:false};
 }
-function save(){try{localStorage.setItem(KEY,JSON.stringify(state));return true}catch{return false}}
+function openStateDB(){
+ return new Promise((resolve,reject)=>{
+  const req=indexedDB.open(STATE_DB,1);let blocked=false;
+  req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STATE_STORE))req.result.createObjectStore(STATE_STORE)};
+  req.onsuccess=()=>{if(blocked){req.result.close();return}resolve(req.result)};
+  req.onerror=()=>reject(req.error||Error('تعذر فتح قاعدة البيانات.'));
+  req.onblocked=()=>{blocked=true;reject(Error('أغلق جميع نوافذ التطبيق الأخرى ثم أعد فتحه.'))};
+ });
+}
+const db=await openStateDB();
+db.onversionchange=()=>{db.close();storageError('أغلق التطبيق وأعد فتحه لتحديث قاعدة البيانات.')};
+function initializeState(){
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction(STATE_STORE,'readwrite'), store=tx.objectStore(STATE_STORE);
+  let result, failure;
+  tx.oncomplete=()=>resolve(result);
+  tx.onabort=()=>reject(failure||tx.error||Error('تعذر حفظ قاعدة البيانات.'));
+  const req=store.get(STATE_KEY);
+  req.onsuccess=()=>{
+   try{
+    if(req.result!==undefined){
+     const record=req.result, cleaned=cleanState(record?.state);
+     if(!cleaned||!Number.isSafeInteger(record.revision)||record.revision<1||cleaned.extra.length!==record.state.extra.length||cleaned.profiles.length!==record.state.profiles.length)
+      throw Error('تعذر التحقق من البيانات المخزنة. لم تُستبدل بنسخة فارغة.');
+     result={...record,state:cleaned};return;
+    }
+    const legacy=fromLegacy();
+    result={state:legacy.state,revision:1,migrated:legacy.migrated};
+    store.add(result,STATE_KEY);
+   }catch(e){failure=e;tx.abort()}
+  };
+ });
+}
+const initial=await initializeState();
+let state=initial.state, revision=initial.revision;
+let writeQueue=Promise.resolve();
+function storageError(message){const el=$('storage-error');el.textContent=message;el.hidden=!message}
+function storageStatus(){
+ $('storage-status').textContent=(initial.migrated?'تم نقل بيانات الإصدار السابق بنجاح. ':'')+
+ 'الحفظ المحلي جاهز · '+state.extra.length+' جملة مضافة · '+state.profiles.length+' متدرب. المقاطع البشرية محفوظة في مخزنها المحلي.';
+}
+function writeState(snapshot){
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction(STATE_STORE,'readwrite'), store=tx.objectStore(STATE_STORE);
+  let failure, nextRevision;
+  tx.oncomplete=()=>{revision=nextRevision;resolve()};
+  tx.onabort=()=>reject(failure||tx.error||Error('تعذر حفظ البيانات.'));
+  const req=store.get(STATE_KEY);
+  req.onsuccess=()=>{
+   try{
+    if(req.result?.revision!==revision)throw Error('تغيرت البيانات في نافذة أخرى. صدّر نسخة احتياطية عند الحاجة ثم أغلق النوافذ وأعد فتح التطبيق.');
+    nextRevision=revision+1;
+    store.put({state:snapshot,revision:nextRevision,migrated:initial.migrated},STATE_KEY);
+   }catch(e){failure=e;tx.abort()}
+  };
+ });
+}
+function save(candidate=state){
+ // Capture the data at the moment of the action, not later in the queue.
+ let snapshot;
+ try{snapshot=structuredClone(candidate)}catch(e){storageError('تعذر حفظ البيانات. صدّر نسخة احتياطية قبل إغلاق التطبيق.');return Promise.resolve(false)}
+ const job=writeQueue.then(async()=>{
+  try{await writeState(snapshot);storageError('');return true}
+  catch(e){storageError('تعذر الحفظ: '+String(e.message||e)+' احتفظ بنسخة احتياطية قبل إغلاق التطبيق.');return false}
+ });
+ writeQueue=job.then(()=>undefined,()=>undefined);
+ return job;
+}
 const profile=()=>state.profiles.find(p=>p.id===state.active);
 const all=()=>[...builtins,...state.extra];
 const groups=()=>{const map=new Map();for(const x of all()){const k=x.level+'|'+x.lesson;if(!map.has(k))map.set(k,{key:k,level:x.level,title:x.title,items:[]});map.get(k).items.push(x)}return [...map.values()].sort((a,b)=>LEVELS.indexOf(a.level)-LEVELS.indexOf(b.level))};
@@ -141,7 +221,7 @@ function clearAudio(){$('audio').pause();$('audio').removeAttribute('src');$('au
 function renderProfiles(){const el=$('profile');el.replaceChildren();for(const p of state.profiles){const o=document.createElement('option');o.value=p.id;o.textContent=p.name;el.append(o)}el.value=state.active}
 function renderSettings(){const p=profile();$('goal').value=p.goal;$('adaptive').checked=p.adaptive;$('sound').checked=p.sound;$('speed').value=p.speed;$('repeats').value=p.repeats}
 function showTab(tab){if(phase!=='idle')return;cancelSpeech();activeTab=tab;for(const t of ['practice','library','settings']){$(t).hidden=t!==tab;$('tab-'+t).classList.toggle('active',t===tab)}if(tab==='library'){renderLibrary();scrollPanel('library')}if(tab==='settings'){renderSettings();scrollPanel('settings')}if(tab==='practice')scrollPanel('prompt-panel')}
-function choose(x){if(phase!=='idle'||!x)return;current=x;libraryLevel=x.level;profile().position=x.id;showSummary=false;const saved=save();render();showTab('practice');if(!saved)status('تعذر حفظ الموضع على الجهاز.')}
+function choose(x){if(phase!=='idle'||!x)return;current=x;libraryLevel=x.level;profile().position=x.id;showSummary=false;save();render();showTab('practice')}
 function controls(){
  const g=group(),idx=g.items.findIndex(x=>x.id===current.id),idle=phase==='idle',h=hist(),b=best(),threshold=goalFor();
  for(const id of ['profile','tab-practice','tab-library','tab-settings','speed','repeats'])$(id).disabled=!idle;
@@ -223,7 +303,7 @@ async function record(){
     const words=(Array.isArray(r.words)?r.words:[]).map(w=>({text:str(w.text,100),score:pct(w.prob),omitted:!!w.omitted,phones:(Array.isArray(w.phones)?w.phones:[]).map(p=>({ipa:str(p.ipa,30),score:pct(p.prob)}))}));
     const attempt={score:n,goal,date:new Date().toISOString(),completeness:pct(r.completeness),words};
     // Save before animation, so an interrupted animation cannot lose a completed result.
-    (who.history[item.id]??=[]).push(attempt);const saved=save();lastReached=n>=goal;lastAttemptGoal=goal;
+    (who.history[item.id]??=[]).push(attempt);const saved=await save();lastReached=n>=goal;lastAttemptGoal=goal;
     gauge(0);scoringView();await new Promise(r=>setTimeout(r,70));await animateScore(n,goal);renderWords(attempt);const elapsed=((performance.now()-begin)/1000).toFixed(1);
     status((n>=who.goal?'حققت الهدف النهائي!':n>=goal?'حققت الهدف المرحلي!':'أعد المحاولة بهدوء.')+' · '+elapsed+' ثانية'+(saved?'':' · تعذر حفظ النتيجة'));
    }catch(e){status('لم يكتمل التقييم: '+String(e.message||e))}finally{if(ctx)try{await ctx.close()}catch{}rec=null;phase='idle';controls()}
@@ -246,16 +326,17 @@ function renderLibrary(){
 }
 for(const t of ['practice','library','settings'])$('tab-'+t).onclick=()=>showTab(t);
 $('profile').onchange=()=>{if(phase!=='idle')return;state.active=$('profile').value;current=all().find(x=>x.id===profile().position)||builtins[0];libraryLevel=current.level;showSummary=false;save();render();showTab(activeTab)};
-$('add-profile').onclick=()=>{const name=str($('new-profile').value,40);if(!name){settingsStatus('اكتب الاسم أولًا.');return}if(state.profiles.some(p=>p.name.toLowerCase()===name.toLowerCase())){settingsStatus('هذا الاسم موجود.');return}const p=fresh(uuid(),name);state.profiles.push(p);state.active=p.id;current=builtins[0];libraryLevel=current.level;showSummary=false;$('new-profile').value='';const saved=save();render();settingsStatus(saved?'تمت إضافة المتدرب.':'أضيف في الجلسة الحالية فقط: تعذر الحفظ.')};
-function updateSettings(){const p=profile();p.goal=clamp(Math.round(Number($('goal').value)||90),50,100);p.adaptive=$('adaptive').checked;p.sound=$('sound').checked;p.speed=Number($('speed').value);p.repeats=Number($('repeats').value);lastReached=false;lastAttemptGoal=goalFor();if(!p.sound)silence();const saved=save();renderSettings();controls();if(!saved)settingsStatus('تعذر حفظ الإعدادات.')}
+$('add-profile').onclick=async()=>{const name=str($('new-profile').value,40);if(!name){settingsStatus('اكتب الاسم أولًا.');return}if(state.profiles.some(p=>p.name.toLowerCase()===name.toLowerCase())){settingsStatus('هذا الاسم موجود.');return}const p=fresh(uuid(),name);state.profiles.push(p);state.active=p.id;current=builtins[0];libraryLevel=current.level;showSummary=false;$('new-profile').value='';const saving=save();render();const saved=await saving;storageStatus();settingsStatus(saved?'تمت إضافة المتدرب.':'أضيف في الجلسة الحالية فقط: تعذر الحفظ.')};
+async function updateSettings(){const p=profile();p.goal=clamp(Math.round(Number($('goal').value)||90),50,100);p.adaptive=$('adaptive').checked;p.sound=$('sound').checked;p.speed=Number($('speed').value);p.repeats=Number($('repeats').value);lastReached=false;lastAttemptGoal=goalFor();if(!p.sound)silence();const saving=save();renderSettings();controls();const saved=await saving;if(!saved)settingsStatus('تعذر حفظ الإعدادات.')}
 for(const id of ['goal','adaptive','sound','speed','repeats'])$(id).onchange=updateSettings;
-$('custom-add').onclick=()=>{const text=str($('custom-text').value,500),level=$('custom-level').value;if(!text){settingsStatus('اكتب الجملة بالألمانية أولًا.');return}if(all().some(x=>x.level===level&&x.text===text)){settingsStatus('هذه الجملة موجودة في هذا المستوى.');return}const x={id:uuid(),level,lesson:'custom-'+level.replace('.',''),title:'جملي الخاصة – Meine Sätze',text,ipa:str($('custom-ipa').value),ar:str($('custom-ar').value)};state.extra.push(x);const saved=save();for(const id of ['custom-text','custom-ipa','custom-ar'])$(id).value='';settingsStatus(saved?'تم الحفظ في المكتبة · جملي الخاصة.':'أضيفت مؤقتًا؛ تعذر الحفظ.')};
-function download(name,data){const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+$('custom-add').onclick=async()=>{const text=str($('custom-text').value,500),level=$('custom-level').value;if(!text){settingsStatus('اكتب الجملة بالألمانية أولًا.');return}if(all().some(x=>x.level===level&&x.text===text)){settingsStatus('هذه الجملة موجودة في هذا المستوى.');return}const x={id:uuid(),level,lesson:'custom-'+level.replace('.',''),title:'جملي الخاصة – Meine Sätze',text,ipa:str($('custom-ipa').value),ar:str($('custom-ar').value)};state.extra.push(x);const saving=save();for(const id of ['custom-text','custom-ipa','custom-ar'])$(id).value='';const saved=await saving;storageStatus();settingsStatus(saved?'تم الحفظ في المكتبة · جملي الخاصة.':'أضيفت مؤقتًا؛ تعذر الحفظ.')};
+function download(name,data,compact=false){const blob=new Blob([JSON.stringify(data,null,compact?0:2)],{type:'application/json'}),url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 $('export-pack').onclick=()=>download('Deutsch-Drill-Lessons.json',{format:'deutsch-drill-pack-v1',lessons:all()});
 $('export-pending').onclick=()=>download('Deutsch-Drill-Pending.json',{format:'deutsch-drill-pack-v1',lessons:all().filter(x=>!hasTarget(x))});
-$('backup').onclick=()=>download('Deutsch-Drill-Backup.json',{format:'deutsch-drill-backup-v1',state});
-async function fileJSON(input){const f=input.files?.[0];if(!f)throw Error('لم يتم اختيار ملف.');if(f.size>20*1024*1024)throw Error('حجم الملف أكبر من 20 ميغابايت.');return JSON.parse(await f.text())}
-$('import-pack').onchange=async()=>{const input=$('import-pack');input.disabled=true;try{
+$('backup').onclick=()=>download('Deutsch-Drill-Backup.json',{format:'deutsch-drill-backup-v1',state},true);
+async function fileJSON(input,limitMB=20){const f=input.files?.[0];if(!f)throw Error('لم يتم اختيار ملف.');if(f.size>limitMB*1024*1024)throw Error('حجم الملف أكبر من '+limitMB+' ميغابايت.');return JSON.parse(await f.text())}
+$('import-pack').onchange=async()=>{const input=$('import-pack');if(phase!=='idle')return;input.disabled=true;$('app-content').inert=true;try{
+ settingsStatus('جارٍ استيراد الدروس وحفظها…');
  const pack=await fileJSON(input),raw=Array.isArray(pack)?pack:pack?.format==='deutsch-drill-pack-v1'?pack.lessons:null;
  if(!Array.isArray(raw)||!raw.length||raw.length>5000)throw Error('ملف دروس غير صالح.');
  const entries=raw.map(cleanItem);if(entries.some(x=>!x))throw Error('يوجد درس غير صالح. لم يتم تغيير المكتبة.');
@@ -269,11 +350,18 @@ $('import-pack').onchange=async()=>{const input=$('import-pack');input.disabled=
   extra.push(x);if(audio)clips.push(audio);added++;
  }
  await storeReferences(clips);
- const previous=state.extra;state.extra=extra;const saved=save();if(!saved){state.extra=previous;throw Error('تعذر حفظ الدروس؛ تحقق من المساحة المتاحة.')}
+ if(!await save({...state,extra}))throw Error('تعذر حفظ الدروس؛ تحقق من المساحة المتاحة.');state.extra=extra;storageStatus();
  settingsStatus(`أضيفت ${added} جملة · جُهّزت ${updated} جملة · تم تجاهل ${ignored} مكررة أو متعارضة.`+(clips.length?` حُفظ ${clips.length} مقطع صوت بشري على الجهاز.`:''));if(current.id){current=all().find(x=>x.id===current.id)||current;render()}
- }catch(e){settingsStatus('تعذر الاستيراد: '+String(e.message||e))}finally{input.value='';input.disabled=false}};
-$('restore').onchange=async()=>{const input=$('restore');try{const pack=await fileJSON(input),restored=pack?.format==='deutsch-drill-backup-v1'?cleanState(pack.state):null;if(!restored)throw Error('نسخة احتياطية غير صالحة.');if(!confirm('ستستبدل هذه النسخة النتائج والدروس الخاصة الحالية. هل تريد المتابعة؟'))return;state=restored;current=all().find(x=>x.id===profile().position)||builtins[0];libraryLevel=current.level;showSummary=false;const saved=save();render();settingsStatus(saved?'تمت استعادة النسخة الاحتياطية.':'تمت الاستعادة مؤقتًا؛ تعذر الحفظ.')}catch(e){settingsStatus('تعذر الاستعادة: '+String(e.message||e))}finally{input.value=''}};
-save();render();
+ }catch(e){settingsStatus('تعذر الاستيراد: '+String(e.message||e))}finally{input.value='';input.disabled=false;$('app-content').inert=false}};
+$('restore').onchange=async()=>{const input=$('restore');if(phase!=='idle')return;input.disabled=true;$('app-content').inert=true;try{
+ const pack=await fileJSON(input,100),restored=pack?.format==='deutsch-drill-backup-v1'?cleanState(pack.state):null;
+ if(!restored||restored.extra.length!==pack.state.extra.length||restored.profiles.length!==pack.state.profiles.length)throw Error('نسخة احتياطية غير صالحة.');
+ if(!confirm('ستستبدل هذه النسخة النتائج والدروس الخاصة الحالية. هل تريد المتابعة؟'))return;
+ if(!await save(restored))throw Error('تعذر حفظ النسخة المستعادة؛ بقيت البيانات الحالية كما هي.');
+ state=restored;current=all().find(x=>x.id===profile().position)||builtins[0];libraryLevel=current.level;showSummary=false;render();storageStatus();settingsStatus('تمت استعادة النسخة الاحتياطية.');
+ }catch(e){settingsStatus('تعذر الاستعادة: '+String(e.message||e))}finally{input.value='';input.disabled=false;$('app-content').inert=false}};
+render();storageStatus();
+$('app-content').hidden=false;$('boot-status').hidden=true;
 
 // Installation and app-shell caching are separate from recording/scoring and local data.
 let installPrompt=null;
@@ -302,3 +390,12 @@ if('serviceWorker' in navigator&&typeof location!=='undefined'){
   $('offline-status').textContent='أصبحت واجهة التطبيق محفوظة على الجهاز. التقييم دون اتصال يتطلب أن تكون ملفات النموذج الألماني محفوظة أيضًا، والتسجيلات البشرية المستوردة تعمل محليًا؛ الصوت الآلي يعتمد على توافر الصوت الألماني على هاتفك.';
  }).catch(()=>{$('offline-status').textContent='لم يتم حفظ الواجهة للعمل دون اتصال. يمكنك الاستمرار باستخدام التطبيق مع الإنترنت.'});
 }
+
+}
+boot().catch(error=>{
+ const notice=$('boot-status');
+ notice.hidden=false;
+ notice.textContent='تعذر فتح بيانات التطبيق: '+String(error?.message||error)+' أغلق التطبيق وافتحه مجددًا. لا تمسح بيانات المتصفح ولا تعِد تثبيت التطبيق.';
+ $('app-content').hidden=true;
+ console.error(error);
+});
