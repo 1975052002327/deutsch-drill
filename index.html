@@ -23,7 +23,7 @@
 </style>
 </head>
 <body><main>
-<header><div><div class="brand" dir="ltr">DEUTSCH DRILL</div><h1>Ramadan <span class="version">V1.4</span></h1></div><div class="profile"><select id="profile" aria-label="المتدرب"></select></div></header>
+<header><div><div class="brand" dir="ltr">DEUTSCH DRILL</div><h1>Ramadan <span class="version">V1.5</span></h1></div><div class="profile"><select id="profile" aria-label="المتدرب"></select></div></header>
 <nav aria-label="التنقل"><button class="active" id="tab-practice">التدريب</button><button id="tab-library">المكتبة</button><button id="tab-settings">الإعدادات</button></nav>
 <section id="practice">
 <div class="panel">
@@ -38,6 +38,8 @@
 <div id="ipa" class="ipa" dir="ltr"></div>
 <div id="ar" class="ar"></div>
 <div class="row"><button id="listen" class="primary">🔊 Anhören · استمع</button><button id="listen-stop">إيقاف الصوت</button></div>
+<p id="reference-source" class="muted" aria-live="polite"></p>
+<button id="listen-tts" class="ghost" style="width:100%" hidden>استمع بالصوت الآلي بدلًا منه</button>
 <div class="row" style="margin-top:10px"><label>السرعة <select id="speed"><option value=".75">بطيئة</option><option value="1">عادية</option><option value="1.15">سريعة</option></select></label><label>التكرار <select id="repeats"><option value="1">مرة 1</option><option value="2">مرتان 2</option><option value="3">3 مرات</option><option value="5">5 مرات</option></select></label></div>
 <p id="unprepared" class="notice" hidden>الاستماع متاح. يلزم تجهيز الهدف الفونيمي لهذه الجملة قبل تفعيل تقييمها.</p>
 <div class="actions"><button id="load">تحميل المحرك</button><button id="record" class="record">🎙 تسجيل</button><button id="stop" class="primary">إيقاف وتقييم</button></div>
@@ -66,7 +68,7 @@
 <div class="panel stack"><h2>المتدربون</h2><label>اسم متدرب جديد<input id="new-profile" maxlength="40" placeholder="الاسم"></label><button id="add-profile">إضافة متدرب</button><p class="muted">تحفظ الأسماء والنتائج على هذا الجهاز، ولا ترسل التسجيلات.</p></div>
 <div class="panel stack"><h2>إعدادات التدريب</h2><label>الهدف النهائي (%) <input id="goal" type="number" min="50" max="100" step="1" value="90"></label><label class="check"><input id="adaptive" type="checkbox"> أهداف مرحلية حسب أفضل محاولة سابقة</label><label class="check"><input id="sound" type="checkbox" checked> المؤثرات الصوتية</label><p class="muted">الأهداف المرحلية تساعد على التدرج، لكن إتقان الدرس يبقى مرتبطًا بالهدف النهائي.</p></div>
 <div class="panel stack"><h2>أضف جملة خاصة</h2><label>الجملة بالألمانية<input id="custom-text" lang="de" dir="ltr" maxlength="500" placeholder="Ich lerne jeden Tag Deutsch."></label><label>IPA (اختياري)<input id="custom-ipa" dir="ltr" maxlength="1000"></label><label>الترجمة العربية (اختيارية)<input id="custom-ar" maxlength="1000"></label><label>المستوى<select id="custom-level" dir="ltr"><option>A1.1</option><option>A1.2</option><option>A2.1</option><option>A2.2</option><option>B1.1</option><option>B1.2</option></select></label><button id="custom-add">حفظ في جملي</button><p class="notice">الجمل الجديدة متاحة للاستماع فورًا؛ التقييم الحقيقي يحتاج ملف أهداف فونيمية مجهّزًا مسبقًا.</p></div>
-<div class="panel stack"><h2>استيراد الدروس وحفظ نسخة</h2><label>اختر ملف درس JSON<input id="import-pack" type="file" accept=".json,application/json"></label><button id="export-pack">تصدير الدروس والأهداف الجاهزة</button><button id="export-pending">تصدير الجمل التي تحتاج تجهيزًا</button><details><summary>النسخ الاحتياطي للمتدربين والنتائج</summary><div class="stack" style="margin-top:10px"><button id="backup">تصدير النسخة الاحتياطية</button><label>استعادة نسخة احتياطية<input id="restore" type="file" accept=".json,application/json"></label></div></details><p id="settings-status" role="status" class="muted"></p></div>
+<div class="panel stack"><h2>استيراد الدروس وحفظ نسخة</h2><label>اختر ملف درس JSON<input id="import-pack" type="file" accept=".json,application/json"></label><p class="muted">تُحفظ المقاطع الصوتية البشرية المستوردة على هذا الجهاز فقط. احتفظ بملف الدرس الصوتي الأصلي لاستعادتها؛ النسخة الاحتياطية للنتائج لا تشمل المقاطع.</p><button id="export-pack">تصدير الدروس والأهداف الجاهزة</button><button id="export-pending">تصدير الجمل التي تحتاج تجهيزًا</button><details><summary>النسخ الاحتياطي للمتدربين والنتائج</summary><div class="stack" style="margin-top:10px"><button id="backup">تصدير النسخة الاحتياطية</button><label>استعادة نسخة احتياطية<input id="restore" type="file" accept=".json,application/json"></label></div></details><p id="settings-status" role="status" class="muted"></p></div>
 </section>
 <footer>Pronunciada · تقييم فونيمي على الجهاز · لا درجات وهمية</footer>
 </main><script type="module" src="/main.js"></script></body></html>

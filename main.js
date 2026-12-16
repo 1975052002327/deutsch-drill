@@ -69,7 +69,66 @@ function silence(){if(fx){const old=fx;fx=null;old.close().catch(()=>{})}}
 function unlockSound(){if(!profile().sound)return;try{fx??=new AudioContext();if(fx.state==='suspended')fx.resume().catch(()=>{})}catch{}}
 function tone(freq,delay,duration,volume=.04){if(!profile().sound||!fx||fx.state!=='running')return;try{const o=fx.createOscillator(),g=fx.createGain(),t=fx.currentTime+delay;o.type='sine';o.frequency.value=freq;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(volume,t+.018);g.gain.exponentialRampToValueAtTime(.0001,t+duration);o.connect(g);g.connect(fx.destination);o.start(t);o.stop(t+duration+.01)}catch{}}
 function animateScore(n,goal){const token=++animation,start=performance.now(),duration=750;for(let j=0;j<7;j++)tone(250+j*n*.65,j*.09,.075,.018);const notes=n>=goal?[523,659,784,1047]:n>=80?[523,659,784]:n>=70?[440,587]:[392,494];notes.forEach((f,j)=>tone(f,.77+j*.13,.20));return new Promise(resolve=>{function frame(now){if(token!==animation){resolve();return}const t=Math.min(1,(now-start)/duration);gauge(Math.round(n*(1-(1-t)**2)));if(t<1)requestAnimationFrame(frame);else resolve()}requestAnimationFrame(frame);setTimeout(()=>{if(token===animation)gauge(n);resolve()},1000)})}
-function cancelSpeech(){speechToken++;try{window.speechSynthesis?.cancel()}catch{}}
+// Human reference audio is private, local, and stored separately from profile history.
+let referenceDBPromise=null,reference=null,referenceLoading=false,referenceRequest=0,activeReference=null;
+function referenceDB(){
+ if(!referenceDBPromise)referenceDBPromise=new Promise((resolve,reject)=>{
+  const req=indexedDB.open('deutsch-drill-reference-audio',1);
+  req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('clips'))req.result.createObjectStore('clips',{keyPath:'id'})};
+  req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>{db.close();referenceDBPromise=null};resolve(db)};
+  req.onerror=()=>reject(req.error||Error('تعذر فتح مخزن الصوت.'));
+ }).catch(e=>{referenceDBPromise=null;throw e});
+ return referenceDBPromise;
+}
+async function getReference(id){
+ const db=await referenceDB();return new Promise((resolve,reject)=>{
+  const req=db.transaction('clips','readonly').objectStore('clips').get(id);req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>reject(req.error);
+ });
+}
+function decodeReference(x,item){
+ const a=x.referenceAudio;if(a==null)return null;
+ if(a.mime!=='audio/mpeg'||typeof a.base64!=='string'||!a.base64.length||a.base64.length>4*1024*1024||!/^([A-Za-z0-9+/]+={0,2})$/.test(a.base64))throw Error('مقطع صوتي غير صالح: '+item.text);
+ let bytes;try{bytes=Uint8Array.from(atob(a.base64),c=>c.charCodeAt(0))}catch{throw Error('تعذر قراءة مقطع صوتي.')}
+ if(bytes.length<30||!(bytes[0]===73&&bytes[1]===68&&bytes[2]===51)&&!(bytes[0]===255&&(bytes[1]&224)===224))throw Error('ملف الصوت ليس MP3 صالحًا.');
+ return {id:item.id,text:item.text,source:str(a.source,160)||'تسجيل بشري محلي',blob:new Blob([bytes],{type:'audio/mpeg'})};
+}
+async function storeReferences(clips){
+ if(!clips.length)return;
+ const db=await referenceDB();await new Promise((resolve,reject)=>{
+  const tx=db.transaction('clips','readwrite');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||Error('تعذر حفظ الصوت.'));tx.onabort=()=>reject(tx.error||Error('أُلغي حفظ الصوت.'));
+  for(const clip of clips)tx.objectStore('clips').put(clip);
+ });
+}
+function renderReference(){
+ const ready=!!reference;const label=$('reference-source');
+ label.textContent=referenceLoading?'جارٍ التحقق من الصوت الأصلي…':ready?'🎧 الصوت البشري الأصلي · '+reference.source:'الصوت الآلي';
+ label.classList.toggle('good',ready);$('listen-tts').hidden=!ready;$('listen-tts').disabled=phase!=='idle';
+ $('listen').disabled=phase!=='idle'||referenceLoading;
+}
+async function refreshReference(){
+ const token=++referenceRequest,item=current;reference=null;referenceLoading=true;renderReference();
+ try{const clip=await getReference(item.id);if(token!==referenceRequest)return;if(clip?.text===item.text&&clip.blob instanceof Blob&&clip.blob.size>0)reference=clip}
+ catch{/* Existing pronunciation remains usable if local audio storage is unavailable. */}
+ finally{if(token===referenceRequest){referenceLoading=false;renderReference()}}
+}
+function releaseReference(){
+ if(!activeReference)return;
+ const {player,url}=activeReference;activeReference=null;player.onended=null;player.onerror=null;player.pause();player.removeAttribute('src');player.load();URL.revokeObjectURL(url);
+}
+function cancelSpeech(){speechToken++;releaseReference();try{window.speechSynthesis?.cancel()}catch{}}
+function playReference(count){
+ if(phase!=='idle'||!reference)return;
+ silence();$('audio').pause();cancelSpeech();const token=speechToken;
+ const url=URL.createObjectURL(reference.blob),player=new Audio(url);activeReference={player,url};
+ const failed=()=>{if(token!==speechToken)return;releaseReference();status('تعذر تشغيل التسجيل الأصلي. يمكنك اختيار الصوت الآلي.')};
+ function once(n){
+  if(token!==speechToken||phase!=='idle'||n<1)return;
+  player.currentTime=0;player.playbackRate=profile().speed;player.preservesPitch=true;
+  player.onended=()=>{if(token!==speechToken)return;if(n>1)setTimeout(()=>once(n-1),300);else releaseReference()};
+  player.onerror=failed;player.play().catch(failed);
+ }
+ once(count);
+}
 function speak(text,count=1){
  if(phase!=='idle')return;
  if(!window.speechSynthesis||!window.SpeechSynthesisUtterance){status('النطق الآلي غير متاح في هذا المتصفح.');return}
@@ -89,7 +148,7 @@ function controls(){
  $('record').disabled=!idle||!engine||!hasTarget(current);$('retry').disabled=$('record').disabled;
  $('stop').disabled=phase!=='recording';$('load').disabled=!idle||!!engine||!hasTarget(current);
  $('load').textContent=engine?'✓ المحرك جاهز':'تحميل المحرك';
- $('listen').disabled=!idle;$('listen-stop').disabled=!idle;$('busy').hidden=!['loading','scoring','starting'].includes(phase);
+ renderReference();$('listen-stop').disabled=!idle;$('busy').hidden=!['loading','scoring','starting'].includes(phase);
  $('prev').disabled=!idle||idx===0;
  // An achieved final goal or explicitly reached interim goal unlocks Weiter, including lesson end.
  const unlocked=attained(current)||lastReached||(profile().adaptive&&h.some(a=>a.goal!==null&&Number.isFinite(a.goal)&&a.score>=a.goal));
@@ -125,7 +184,7 @@ function render(){
  $('unprepared').hidden=hasTarget(current);$('reward').hidden=true;
  const h=hist();lastReached=false;lastAttemptGoal=goalFor();gauge(h.at(-1)?.score??null);renderWords(h.at(-1));
  status(!hasTarget(current)?'الاستماع فقط حتى تجهيز الهدف الفونيمي.':engine?'المحرك جاهز':'حمّل المحرك قبل أول تسجيل.');
- renderProfiles();renderSettings();controls();
+ renderProfiles();renderSettings();controls();refreshReference();
 }
 function renderSummary(){
  const g=group(),done=g.items.filter(attained).length,next=groups()[groups().findIndex(s=>s.key===g.key)+1];$('reward').hidden=false;
@@ -138,7 +197,7 @@ $('prev').onclick=()=>{const g=group();choose(g.items[g.items.findIndex(x=>x.id=
 $('next').onclick=forward;$('skip').onclick=forward;$('reward-library').onclick=()=>showTab('library');
 $('review').onclick=()=>choose(group().items.find(x=>!attained(x))||group().items[0]);
 $('next-lesson').onclick=()=>{const g=groups(),next=g[g.findIndex(x=>x.key===group().key)+1];if(next)choose(next.items.find(x=>!attained(x))||next.items[0])};
-$('listen').onclick=()=>speak(current.text,profile().repeats);$('listen-stop').onclick=cancelSpeech;
+$('listen').onclick=()=>{if(reference)playReference(profile().repeats);else speak(current.text,profile().repeats)};$('listen-tts').onclick=()=>speak(current.text,profile().repeats);$('listen-stop').onclick=cancelSpeech;
 async function loadEngine(){
  if(engine||phase!=='idle')return;phase='loading';statusAt('prompt');status('جارٍ تحميل المحرك. قد يستغرق التحميل الأول وقتًا.');controls();cancelSpeech();
  try{engine=await createScorer({lang:'de',threads:1,onProgress:({url,loaded,total})=>{const part=url.includes('model.onnx')?'النموذج':'ملف الألمانية';status(`تحميل ${part}: ${(loaded/1048576).toFixed(1)} MB${total>0?' / '+(total/1048576).toFixed(1)+' MB':''}`)}});status('المحرك جاهز. اضغط تسجيل.')}catch(e){status('تعذر تحميل المحرك: '+String(e.message||e))}finally{phase='idle';controls()}
@@ -196,18 +255,23 @@ $('export-pack').onclick=()=>download('Deutsch-Drill-Lessons.json',{format:'deut
 $('export-pending').onclick=()=>download('Deutsch-Drill-Pending.json',{format:'deutsch-drill-pack-v1',lessons:all().filter(x=>!hasTarget(x))});
 $('backup').onclick=()=>download('Deutsch-Drill-Backup.json',{format:'deutsch-drill-backup-v1',state});
 async function fileJSON(input){const f=input.files?.[0];if(!f)throw Error('لم يتم اختيار ملف.');if(f.size>20*1024*1024)throw Error('حجم الملف أكبر من 20 ميغابايت.');return JSON.parse(await f.text())}
-$('import-pack').onchange=async()=>{const input=$('import-pack');try{
+$('import-pack').onchange=async()=>{const input=$('import-pack');input.disabled=true;try{
  const pack=await fileJSON(input),raw=Array.isArray(pack)?pack:pack?.format==='deutsch-drill-pack-v1'?pack.lessons:null;
  if(!Array.isArray(raw)||!raw.length||raw.length>5000)throw Error('ملف دروس غير صالح.');
  const entries=raw.map(cleanItem);if(entries.some(x=>!x))throw Error('يوجد درس غير صالح. لم يتم تغيير المكتبة.');
- let added=0,updated=0,ignored=0;
- for(const x of entries){const b=builtins.find(y=>y.id===x.id);if(b){ignored++;continue}
-  const index=state.extra.findIndex(y=>y.id===x.id);
-  if(index>=0){const prev=state.extra[index];if(prev.text===x.text&&hasTarget(x)){state.extra[index]={...prev,target:x.target,ipa:x.ipa||prev.ipa,ar:x.ar||prev.ar};updated++}else ignored++;continue}
-  state.extra.push(x);added++;
+ const audios=raw.map((x,i)=>decodeReference(x,entries[i]));
+ let added=0,updated=0,ignored=0;const clips=[],extra=state.extra.slice();
+ for(let i=0;i<entries.length;i++){
+  const x=entries[i],audio=audios[i],b=builtins.find(y=>y.id===x.id);
+  if(b){if(audio&&b.text===x.text)clips.push(audio);else ignored++;continue}
+  const index=extra.findIndex(y=>y.id===x.id);
+  if(index>=0){const prev=extra[index];if(prev.text===x.text){if(hasTarget(x)){extra[index]={...prev,target:x.target,ipa:x.ipa||prev.ipa,ar:x.ar||prev.ar};updated++}else if(!audio)ignored++;if(audio)clips.push(audio)}else ignored++;continue}
+  extra.push(x);if(audio)clips.push(audio);added++;
  }
- const saved=save();settingsStatus(`أضيفت ${added} جملة · جُهّزت ${updated} جملة · تم تجاهل ${ignored} مكررة أو متعارضة.`+(saved?'':' تعذر الحفظ.'));if(current.id){current=all().find(x=>x.id===current.id)||current;render()}
- }catch(e){settingsStatus('تعذر الاستيراد: '+String(e.message||e))}finally{input.value=''}};
+ await storeReferences(clips);
+ const previous=state.extra;state.extra=extra;const saved=save();if(!saved){state.extra=previous;throw Error('تعذر حفظ الدروس؛ تحقق من المساحة المتاحة.')}
+ settingsStatus(`أضيفت ${added} جملة · جُهّزت ${updated} جملة · تم تجاهل ${ignored} مكررة أو متعارضة.`+(clips.length?` حُفظ ${clips.length} مقطع صوت بشري على الجهاز.`:''));if(current.id){current=all().find(x=>x.id===current.id)||current;render()}
+ }catch(e){settingsStatus('تعذر الاستيراد: '+String(e.message||e))}finally{input.value='';input.disabled=false}};
 $('restore').onchange=async()=>{const input=$('restore');try{const pack=await fileJSON(input),restored=pack?.format==='deutsch-drill-backup-v1'?cleanState(pack.state):null;if(!restored)throw Error('نسخة احتياطية غير صالحة.');if(!confirm('ستستبدل هذه النسخة النتائج والدروس الخاصة الحالية. هل تريد المتابعة؟'))return;state=restored;current=all().find(x=>x.id===profile().position)||builtins[0];libraryLevel=current.level;showSummary=false;const saved=save();render();settingsStatus(saved?'تمت استعادة النسخة الاحتياطية.':'تمت الاستعادة مؤقتًا؛ تعذر الحفظ.')}catch(e){settingsStatus('تعذر الاستعادة: '+String(e.message||e))}finally{input.value=''}};
 save();render();
 
@@ -235,6 +299,6 @@ if(typeof location!=='undefined'){
 }
 if('serviceWorker' in navigator&&typeof location!=='undefined'){
  navigator.serviceWorker.register('./sw.js',{scope:'./'}).then(()=>navigator.serviceWorker.ready).then(()=>{
-  $('offline-status').textContent='أصبحت واجهة التطبيق محفوظة على الجهاز. التقييم دون اتصال يتطلب أن تكون ملفات النموذج الألماني محفوظة أيضًا، والاستماع يعتمد على توافر الصوت الألماني على هاتفك.';
+  $('offline-status').textContent='أصبحت واجهة التطبيق محفوظة على الجهاز. التقييم دون اتصال يتطلب أن تكون ملفات النموذج الألماني محفوظة أيضًا، والتسجيلات البشرية المستوردة تعمل محليًا؛ الصوت الآلي يعتمد على توافر الصوت الألماني على هاتفك.';
  }).catch(()=>{$('offline-status').textContent='لم يتم حفظ الواجهة للعمل دون اتصال. يمكنك الاستمرار باستخدام التطبيق مع الإنترنت.'});
 }
