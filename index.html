@@ -20,13 +20,22 @@
 #prompt-status-slot:empty,#result-status-slot:empty{display:none}
 #result-status-slot #status{min-height:0;margin:6px 0 9px}
 @media(max-width:649px){nav{position:sticky;top:0;z-index:5;background:var(--bg);padding:6px 0}#prompt-panel,#result-panel,#reward,#library,#settings{scroll-margin-top:68px}#result-panel{padding:10px 12px}.gauge{max-height:160px}#result-panel .metric{padding:4px 2px}#result-panel .metric b{font-size:19px}#result-panel .nav-actions button{min-height:46px}}
+
+/* Direct navigation stays in view when the prompt scrolls into place. */
+.jump-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.jump-row label{flex:1 1 98px;font-size:14px}
+.jump-row input{width:76px;flex:0 0 76px;text-align:center;padding:8px 4px;font-variant-numeric:tabular-nums}
+.jump-row button{flex:0 0 auto;padding-inline:12px}
+#jump-error{margin:5px 0 0;font-size:13px;color:#ffd98b}
+#jump-error:empty{display:none}
+#jump-number[aria-invalid=true]{border-color:#efb969}
 </style>
 </head>
 <body><main>
 <p id="boot-status" class="notice" role="status">جارٍ فتح بيانات التطبيق والتحقق منها…</p>
 <p id="storage-error" class="notice" role="alert" hidden></p>
 <div id="app-content" hidden>
-<header><div><div class="brand" dir="ltr">DEUTSCH DRILL</div><h1>Ramadan <span class="version">V1.6</span></h1></div><div class="profile"><select id="profile" aria-label="المتدرب"></select></div></header>
+<header><div><div class="brand" dir="ltr">DEUTSCH DRILL</div><h1>Ramadan <span class="version">V1.7</span></h1></div><div class="profile"><select id="profile" aria-label="المتدرب"></select></div></header>
 <nav aria-label="التنقل"><button class="active" id="tab-practice">التدريب</button><button id="tab-library">المكتبة</button><button id="tab-settings">الإعدادات</button></nav>
 <section id="practice">
 <div class="panel">
@@ -37,6 +46,12 @@
 </div>
 <div class="practice-grid">
 <div class="panel" id="prompt-panel">
+<form id="jump-form" class="jump-row" novalidate>
+<label id="jump-label" for="jump-number">رقم الجملة</label>
+<input id="jump-number" type="text" inputmode="numeric" dir="ltr" autocomplete="off" enterkeyhint="go" aria-describedby="jump-error">
+<button id="jump-button" type="submit">انتقال</button>
+</form>
+<p id="jump-error" role="status" aria-live="polite"></p>
 <div id="de" class="sentence" dir="ltr" lang="de"></div>
 <div id="ipa" class="ipa" dir="ltr"></div>
 <div id="ar" class="ar"></div>

@@ -224,7 +224,7 @@ function showTab(tab){if(phase!=='idle')return;cancelSpeech();activeTab=tab;for(
 function choose(x){if(phase!=='idle'||!x)return;current=x;libraryLevel=x.level;profile().position=x.id;showSummary=false;save();render();showTab('practice')}
 function controls(){
  const g=group(),idx=g.items.findIndex(x=>x.id===current.id),idle=phase==='idle',h=hist(),b=best(),threshold=goalFor();
- for(const id of ['profile','tab-practice','tab-library','tab-settings','speed','repeats'])$(id).disabled=!idle;
+ for(const id of ['profile','tab-practice','tab-library','tab-settings','speed','repeats','jump-number','jump-button'])$(id).disabled=!idle;
  $('record').disabled=!idle||!engine||!hasTarget(current);$('retry').disabled=$('record').disabled;
  $('stop').disabled=phase!=='recording';$('load').disabled=!idle||!!engine||!hasTarget(current);
  $('load').textContent=engine?'✓ المحرك جاهز':'تحميل المحرك';
@@ -260,6 +260,8 @@ function renderWords(attempt){
 function render(){
  animation++;cancelSpeech();silence();clearAudio();statusAt('prompt');const g=group(),idx=g.items.findIndex(x=>x.id===current.id);
  $('level').textContent=current.level;$('position').textContent=`الجملة ${idx+1} من ${g.items.length}`;$('lesson-name').textContent=g.title;
+ $('jump-label').textContent='رقم الجملة (من '+g.items.length+')';
+ $('jump-number').value=String(idx+1);clearJumpError();
  $('de').textContent=current.text;$('ipa').textContent=current.ipa?'['+current.ipa+']':'';$('ar').textContent=current.ar;
  $('unprepared').hidden=hasTarget(current);$('reward').hidden=true;
  const h=hist();lastReached=false;lastAttemptGoal=goalFor();gauge(h.at(-1)?.score??null);renderWords(h.at(-1));
@@ -272,6 +274,26 @@ function renderSummary(){
  $('reward-text').textContent=done===g.items.length?`حققت هدف ${profile().goal}% في جميع الجمل.`:`أتقنت ${done} من ${g.items.length}. يمكنك مراجعة الباقي لاحقًا.`;
  $('next-lesson').hidden=!next;$('review').textContent=done===g.items.length?'أعد الدرس':'راجع غير المتقن';
 }
+// Navigate only inside the current lesson and use the same path as Previous/Skip.
+// Neither the pronunciation results nor the reference-audio store is changed.
+function clearJumpError(){
+ $('jump-error').textContent='';$('jump-number').removeAttribute('aria-invalid');
+}
+function jumpToSentence(event){
+ event.preventDefault();
+ if(phase!=='idle')return;
+ const input=$('jump-number'),g=group();
+ const digits=input.value.trim().replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)-(c.charCodeAt(0)>=0x6f0?0x6f0:0x660)));
+ const n=/^[0-9]+$/.test(digits)?Number(digits):NaN;
+ if(!Number.isSafeInteger(n)||n<1||n>g.items.length){
+  input.setAttribute('aria-invalid','true');$('jump-error').textContent='أدخل رقمًا من 1 إلى '+g.items.length+'.';
+  input.focus();input.select();return;
+ }
+ clearJumpError();input.blur();choose(g.items[n-1]);
+}
+$('jump-form').addEventListener('submit',jumpToSentence);
+$('jump-number').addEventListener('input',clearJumpError);
+$('jump-number').addEventListener('focus',()=>{$('jump-number').select()});
 function forward(){const g=group(),idx=g.items.findIndex(x=>x.id===current.id);if(idx<g.items.length-1)choose(g.items[idx+1]);else{showSummary=true;renderSummary();$('reward').scrollIntoView({behavior:'smooth',block:'nearest'});if(g.items.every(attained)){unlockSound();[523,659,784,1047].forEach((f,i)=>tone(f,i*.13,.20))}}}
 $('prev').onclick=()=>{const g=group();choose(g.items[g.items.findIndex(x=>x.id===current.id)-1])};
 $('next').onclick=forward;$('skip').onclick=forward;$('reward-library').onclick=()=>showTab('library');
