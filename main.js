@@ -337,10 +337,44 @@ async function record(){
 function stopRecord(){if(rec?.state==='recording'){clearInterval(timer);unlockSound();phase='scoring';scoringView();status('جارٍ تحليل النطق…');controls();rec.stop()}}
 $('record').onclick=record;$('retry').onclick=record;$('stop').onclick=stopRecord;$('audio').addEventListener('play',()=>{cancelSpeech();silence()});
 window.addEventListener('pagehide',()=>{cancelSpeech();clearInterval(timer);stream?.getTracks().forEach(t=>t.stop())});
+// The lesson search is only a view filter. It never writes to the training
+// state, reference-audio database, or card data.
+function normalizeLessonSearch(value){
+ return value.toLowerCase().replace(/ß/g,'ss').normalize('NFD')
+  .replace(/\p{M}/gu,'').replace(/[أإآٱ]/g,'ا').replace(/[ى]/g,'ي')
+  .replace(/ـ/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+}
+function lessonTitleMatches(title,query){
+ // Match prefixes at word boundaries, in either part of a bilingual title.
+ // Also recognize normal German keyboard substitutions (Ue, Ae, Oe).
+ const forms=[title,title.toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue')];
+ return forms.some(form=>{
+  const normalized=normalizeLessonSearch(form);
+  return normalized.startsWith(query)||normalized.includes(' '+query);
+ });
+}
+function renderLessonList(){
+ const raw=$('lesson-search').value,query=normalizeLessonSearch(raw);
+ const searching=!!query,across=searching&&$('lesson-search-all').checked;
+ const matches=groups().filter(g=>(across||g.level===libraryLevel)&&(!searching||lessonTitleMatches(g.title,query)));
+ $('lesson-search-clear').hidden=raw.length===0;
+ $('library-title').textContent=searching?(across?'نتائج البحث في جميع المستويات':'نتائج البحث في '+libraryLevel):'دروس '+libraryLevel;
+ $('lesson-search-results').textContent=searching?(matches.length?'عدد الدروس المطابقة: '+matches.length:'لا توجد دروس مطابقة. جرّب حروفًا أخرى.'):'';
+ const list=$('lesson-list');list.replaceChildren();
+ for(const g of matches){const b=document.createElement('button');b.className='lesson';const name=document.createElement('span');name.className='name';name.textContent=g.title;const sub=document.createElement('span');sub.className='sub';const count=g.items.filter(attained).length,ready=g.items.filter(hasTarget).length;sub.textContent=`${across?g.level+' · ':''}${g.items.length} جمل · ${count} متقنة · ${ready} جاهزة للتقييم`;b.append(name,sub);b.onclick=()=>choose(g.items.find(x=>!attained(x))||g.items[0]);list.append(b)}
+}
+function clearLessonSearch(){
+ $('lesson-search').value='';renderLessonList();$('lesson-search').focus();
+}
+$('lesson-search-form').addEventListener('submit',event=>{event.preventDefault();renderLessonList()});
+$('lesson-search').addEventListener('input',renderLessonList);
+$('lesson-search').addEventListener('search',renderLessonList);
+$('lesson-search').addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();clearLessonSearch()}});
+$('lesson-search-clear').onclick=clearLessonSearch;
+$('lesson-search-all').onchange=renderLessonList;
 function renderLibrary(){
- const levels=$('levels');levels.replaceChildren();for(const l of LEVELS){const b=document.createElement('button');b.textContent=l;b.setAttribute('aria-pressed',String(l===libraryLevel));b.onclick=()=>{libraryLevel=l;renderLibrary()};levels.append(b)}
- $('library-title').textContent='دروس '+libraryLevel;const list=$('lesson-list');list.replaceChildren();
- for(const g of groups().filter(g=>g.level===libraryLevel)){const b=document.createElement('button');b.className='lesson';const name=document.createElement('span');name.className='name';name.textContent=g.title;const sub=document.createElement('span');sub.className='sub';const count=g.items.filter(attained).length,ready=g.items.filter(hasTarget).length;sub.textContent=`${g.items.length} جمل · ${count} متقنة · ${ready} جاهزة للتقييم`;b.append(name,sub);b.onclick=()=>choose(g.items.find(x=>!attained(x))||g.items[0]);list.append(b)}
+ const levels=$('levels');levels.replaceChildren();for(const l of LEVELS){const b=document.createElement('button');b.textContent=l;b.setAttribute('aria-pressed',String(l===libraryLevel));b.onclick=()=>{libraryLevel=l;if(normalizeLessonSearch($('lesson-search').value))$('lesson-search-all').checked=false;renderLibrary()};levels.append(b)}
+ renderLessonList();
  const attempted=all().filter(x=>hist(x).length),total=all().filter(attained).length;$('library-stats').textContent=`${profile().name}: ${total} متقنة من ${all().length} · ${attempted.length} جملة جُرّبت`;
  const rev=$('review-list');rev.replaceChildren();const pending=attempted.filter(x=>!attained(x)).sort((a,b)=>best(a)-best(b));
  if(!pending.length){rev.textContent='لا توجد جمل من محاولات سابقة تحتاج إلى مراجعة.';return}

@@ -29,13 +29,22 @@
 #jump-error{margin:5px 0 0;font-size:13px;color:#ffd98b}
 #jump-error:empty{display:none}
 #jump-number[aria-invalid=true]{border-color:#efb969}
+/* Search is a read-only filter of the existing lesson library. */
+.lesson-search{margin-top:16px;display:grid;gap:7px}
+.lesson-search-row{display:flex;align-items:center;gap:6px}
+.lesson-search-row input{min-width:0;flex:1}
+.lesson-search-row button{flex:0 0 auto;padding-inline:12px}
+#lesson-search-clear{padding-inline:9px}
+#lesson-search-results{min-height:20px;margin:2px 0 0}
+#lesson-search-results:empty{display:none}
+@media(max-width:350px){.lesson-search-row button{padding-inline:8px}}
 </style>
 </head>
 <body><main>
 <p id="boot-status" class="notice" role="status">جارٍ فتح بيانات التطبيق والتحقق منها…</p>
 <p id="storage-error" class="notice" role="alert" hidden></p>
 <div id="app-content" hidden>
-<header><div><div class="brand" dir="ltr">DEUTSCH DRILL</div><h1>Ramadan <span class="version">V1.7</span></h1></div><div class="profile"><select id="profile" aria-label="المتدرب"></select></div></header>
+<header><div><div class="brand" dir="ltr">DEUTSCH DRILL</div><h1>Ramadan <span class="version">V1.8</span></h1></div><div class="profile"><select id="profile" aria-label="المتدرب"></select></div></header>
 <nav aria-label="التنقل"><button class="active" id="tab-practice">التدريب</button><button id="tab-library">المكتبة</button><button id="tab-settings">الإعدادات</button></nav>
 <section id="practice">
 <div class="panel">
@@ -78,7 +87,13 @@
 </div>
 </section>
 <section id="library" hidden>
-<div class="panel"><h2>مكتبة التدريب</h2><p class="muted">اختر المستوى ثم الدرس. تبقى نتائج كل متدرب مستقلة.</p><div id="levels" class="level-grid" dir="ltr"></div><h3 class="section-title" id="library-title"></h3><div id="lesson-list"></div></div>
+<div class="panel"><h2>مكتبة التدريب</h2><p class="muted">اختر المستوى ثم الدرس. تبقى نتائج كل متدرب مستقلة.</p><div id="levels" class="level-grid" dir="ltr"></div>
+<form id="lesson-search-form" class="lesson-search" role="search" aria-label="البحث عن درس">
+<label for="lesson-search">البحث عن درس</label>
+<div class="lesson-search-row"><input id="lesson-search" type="search" dir="auto" maxlength="100" placeholder="مثلاً: Im Reis" autocomplete="off" spellcheck="false" aria-controls="lesson-list" enterkeyhint="search"><button type="submit" class="primary">بحث</button><button type="button" class="ghost" id="lesson-search-clear" hidden aria-label="مسح البحث">مسح</button></div>
+<label class="check"><input id="lesson-search-all" type="checkbox" checked> البحث في جميع المستويات</label>
+</form>
+<h3 class="section-title" id="library-title"></h3><p id="lesson-search-results" class="muted" role="status" aria-live="polite"></p><div id="lesson-list"></div></div>
 <div class="panel"><h2>مراجعة الكلمات والجمل</h2><p id="library-stats" class="muted"></p><div id="review-list"></div></div>
 </section>
 <section id="settings" hidden>
