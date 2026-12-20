@@ -69,7 +69,7 @@ body.practice-dock-visible #inline-listen,body.practice-dock-visible #inline-rec
 <p id="boot-status" class="notice" role="status">جارٍ فتح بيانات التطبيق والتحقق منها…</p>
 <p id="storage-error" class="notice" role="alert" hidden></p>
 <div id="app-content" hidden>
-<header><div><div class="brand" dir="ltr">DEUTSCH DRILL</div><h1>Ramadan <span class="version">V1.9</span></h1></div><div class="profile"><select id="profile" aria-label="المتدرب"></select></div></header>
+<header><div><div class="brand" dir="ltr">DEUTSCH DRILL</div><h1>Ramadan <span class="version">V1.10</span></h1></div><div class="profile"><select id="profile" aria-label="المتدرب"></select></div></header>
 <nav aria-label="التنقل"><button class="active" id="tab-practice">التدريب</button><button id="tab-library">المكتبة</button><button id="tab-settings">الإعدادات</button></nav>
 <section id="practice">
 <div class="panel">
@@ -93,7 +93,7 @@ body.practice-dock-visible #inline-listen,body.practice-dock-visible #inline-rec
 <p id="reference-source" class="muted" aria-live="polite"></p>
 <button id="listen-tts" class="ghost" style="width:100%" hidden>استمع بالصوت الآلي بدلًا منه</button>
 <div class="row" style="margin-top:10px"><label>السرعة <select id="speed"><option value="0.75">بطيئة</option><option value="1">عادية</option><option value="1.15">سريعة</option></select></label><label>التكرار <select id="repeats"><option value="1">مرة 1</option><option value="2">مرتان 2</option><option value="3">3 مرات</option><option value="5">5 مرات</option></select></label></div>
-<p id="unprepared" class="notice" hidden>الاستماع متاح. يلزم تجهيز الهدف الفونيمي لهذه الجملة قبل تفعيل تقييمها.</p>
+<p id="unprepared" class="notice" hidden>يمكنك الاستماع والتسجيل ومقارنة نطقك. الدرجة الرقمية متاحة بعد تجهيز الهدف الفونيمي.</p>
 <div class="actions" id="inline-record"><button id="load">تحميل المحرك</button><button id="record" class="record">🎙 تسجيل</button><button id="stop" class="primary">إيقاف وتقييم</button></div>
 <div id="prompt-status-slot"><progress id="busy" hidden aria-label="جارٍ العمل"></progress>
 <p id="status" role="status" aria-live="polite"></p></div>
@@ -101,7 +101,7 @@ body.practice-dock-visible #inline-listen,body.practice-dock-visible #inline-rec
 <div class="panel" id="result-panel">
 <svg class="gauge" viewBox="0 0 300 170" role="img" aria-label="عداد تقييم النطق"><g id="arcs"></g><line id="needle" x1="150" y1="145" x2="150" y2="145" stroke="#f4f7fb" stroke-width="4" stroke-linecap="round"/><circle cx="150" cy="145" r="7" fill="#f4f7fb"/><text id="score" x="150" y="106" fill="white" text-anchor="middle" font-size="32" font-weight="700">—</text><text x="19" y="164" fill="#a9bad0" font-size="12">0</text><text x="268" y="164" fill="#a9bad0" font-size="12">100</text></svg>
 <div class="result"><div class="metric"><b id="attempts">0</b><span>المحاولات</span></div><div class="metric"><b id="best">—</b><span>أفضل نتيجة</span></div><div class="metric"><b id="target-score">90%</b><span>الهدف الحالي</span></div></div>
-<div id="result-status-slot"></div>
+<div id="result-status-slot"></div><details id="timing-details" hidden><summary>تفاصيل زمن التقييم</summary><p id="timing-breakdown" class="muted"></p></details>
 <div class="nav-actions" id="inline-result-actions"><button id="next" class="success">Weiter · التالي</button><button id="retry">↻ إعادة المحاولة</button></div>
 <div class="secondary-nav"><button id="prev" class="ghost">Zurück · السابق</button><button id="skip" class="ghost">تجاوز مؤقتًا ↶</button></div>
 <p id="nav-note" class="muted"></p>
@@ -132,7 +132,8 @@ body.practice-dock-visible #inline-listen,body.practice-dock-visible #inline-rec
 </div>
 </div>
 </section>
-<section id="library" hidden>
+<section id="library" hidden><details class="panel" id="school-form"><summary>➕ جملة من كتابي</summary><div class="stack" style="margin-top:12px"><label>الجملة بالألمانية<input id="custom-text" lang="de" dir="ltr" maxlength="500" placeholder="Ich lerne jeden Tag Deutsch."></label><label>IPA (اختياري)<input id="custom-ipa" dir="ltr" maxlength="1000"></label><label>الترجمة العربية (اختيارية)<input id="custom-ar" maxlength="1000"></label><label>المستوى<select id="custom-level" dir="ltr"><option>A1.1</option><option>A1.2</option><option>A2.1</option><option>A2.2</option><option>B1.1</option><option>B1.2</option></select></label><button id="custom-add">حفظ والتدرب</button><p class="notice">يمكنك الاستماع والتسجيل ومقارنة نطقك. تتاح الدرجة الرقمية عند توفر هدف فونيمي صحيح.</p><p id="custom-status" class="muted" role="status"></p></div></details>
+
 <div class="panel"><h2>مكتبة التدريب</h2><p class="muted">اختر المستوى ثم الدرس. تبقى نتائج كل متدرب مستقلة.</p><div id="levels" class="level-grid" dir="ltr"></div>
 <form id="lesson-search-form" class="lesson-search" role="search" aria-label="البحث عن درس">
 <label for="lesson-search">البحث عن درس</label>
@@ -169,11 +170,10 @@ body.practice-dock-visible #inline-listen,body.practice-dock-visible #inline-rec
 <p id="manager-message" class="warn" role="status" aria-live="polite"></p>
 </div>
 <div id="manager-tools" hidden inert>
-<div class="panel stack"><h2>تثبيت Deutsch Drill</h2><div class="row tight" style="align-items:center"><img id="install-icon" alt="" width="52" height="52" style="flex:0 0 52px;border-radius:12px" hidden><div style="flex:1"><strong>Deutsch Drill – Ramadan</strong><p id="install-status" class="muted" role="status">يمكنك تثبيت التطبيق على الشاشة الرئيسية.</p></div></div><button id="install-app" class="primary">تثبيت التطبيق على الهاتف</button><p id="offline-status" class="muted">تحتاج الجلسة الأولى إلى الإنترنت لتحميل الواجهة ومحرك النطق.</p></div>
+<div class="panel stack"><h2>حزمة تأسيس العائلة</h2><p class="muted">انقل الدروس والأهداف الفونيمية والمقاطع البشرية الموجودة على هذا الهاتف دون ملفات المتدربين أو نتائجهم أو رمز الإدارة.</p><button id="family-export">إنشاء حزمة تأسيس للبنات</button><p id="family-status" class="muted" role="status"></p></div><div class="panel stack"><h2>تثبيت Deutsch Drill</h2><div class="row tight" style="align-items:center"><img id="install-icon" alt="" width="52" height="52" style="flex:0 0 52px;border-radius:12px" hidden><div style="flex:1"><strong>Deutsch Drill – Ramadan</strong><p id="install-status" class="muted" role="status">يمكنك تثبيت التطبيق على الشاشة الرئيسية.</p></div></div><button id="install-app" class="primary">تثبيت التطبيق على الهاتف</button><p id="offline-status" class="muted">تحتاج الجلسة الأولى إلى الإنترنت لتحميل الواجهة ومحرك النطق.</p></div>
 <div class="panel stack"><h2>المتدربون</h2><label>اسم متدرب جديد<input id="new-profile" maxlength="40" placeholder="الاسم"></label><button id="add-profile">إضافة متدرب</button><p class="muted">تحفظ الأسماء والنتائج على هذا الجهاز، ولا ترسل التسجيلات.</p></div>
 <div class="panel stack"><h2>إعدادات التدريب</h2><label>الهدف النهائي (%) <input id="goal" type="number" min="50" max="100" step="1" value="90"></label><label class="check"><input id="adaptive" type="checkbox"> أهداف مرحلية حسب أفضل محاولة سابقة</label><label class="check"><input id="sound" type="checkbox" checked> المؤثرات الصوتية</label><p class="muted">الأهداف المرحلية تساعد على التدرج، لكن إتقان الدرس يبقى مرتبطًا بالهدف النهائي.</p></div>
-<div class="panel stack"><h2>أضف جملة خاصة</h2><label>الجملة بالألمانية<input id="custom-text" lang="de" dir="ltr" maxlength="500" placeholder="Ich lerne jeden Tag Deutsch."></label><label>IPA (اختياري)<input id="custom-ipa" dir="ltr" maxlength="1000"></label><label>الترجمة العربية (اختيارية)<input id="custom-ar" maxlength="1000"></label><label>المستوى<select id="custom-level" dir="ltr"><option>A1.1</option><option>A1.2</option><option>A2.1</option><option>A2.2</option><option>B1.1</option><option>B1.2</option></select></label><button id="custom-add">حفظ في جملي</button><p class="notice">الجمل الجديدة متاحة للاستماع فورًا؛ التقييم الحقيقي يحتاج ملف أهداف فونيمية مجهّزًا مسبقًا.</p></div>
-<div class="panel stack"><h2>استيراد الدروس وحفظ نسخة</h2><p id="storage-status" class="muted" role="status"></p><label>اختر ملف درس JSON<input id="import-pack" type="file" accept=".json,application/json"></label><button type="button" id="import-confirm" class="primary" disabled>استيراد الملف المحدد</button><p class="muted">تُحفظ المقاطع الصوتية البشرية المستوردة على هذا الجهاز فقط. احتفظ بملف الدرس الصوتي الأصلي لاستعادتها؛ النسخة الاحتياطية للنتائج لا تشمل المقاطع.</p><button id="export-pack">تصدير الدروس والأهداف الجاهزة</button><button id="export-pending">تصدير الجمل التي تحتاج تجهيزًا</button><details><summary>النسخ الاحتياطي للمتدربين والنتائج</summary><div class="stack" style="margin-top:10px"><button id="backup">تصدير النسخة الاحتياطية</button><label>استعادة نسخة احتياطية<input id="restore" type="file" accept=".json,application/json"></label><button type="button" id="restore-confirm" class="primary" disabled>استعادة الملف المحدد</button></div></details><p id="settings-status" role="status" class="muted"></p></div>
+<div class="panel stack"><h2>استيراد الدروس وحفظ نسخة</h2><p id="storage-status" class="muted" role="status"></p><label>اختر ملف درس JSON أو حزمة العائلة<input id="import-pack" type="file" accept=".json,.ddfamily,application/json,application/octet-stream"></label><button type="button" id="import-confirm" class="primary" disabled>استيراد الملف المحدد</button><p class="muted">تُحفظ المقاطع الصوتية البشرية المستوردة على هذا الجهاز فقط. احتفظ بملف الدرس الصوتي الأصلي لاستعادتها؛ النسخة الاحتياطية للنتائج لا تشمل المقاطع.</p><button id="export-pack">تصدير الدروس والأهداف الجاهزة</button><button id="export-pending">تصدير الجمل التي تحتاج تجهيزًا</button><details><summary>النسخ الاحتياطي للمتدربين والنتائج</summary><div class="stack" style="margin-top:10px"><button id="backup">تصدير النسخة الاحتياطية</button><label>استعادة نسخة احتياطية<input id="restore" type="file" accept=".json,application/json"></label><button type="button" id="restore-confirm" class="primary" disabled>استعادة الملف المحدد</button></div></details><p id="settings-status" role="status" class="muted"></p></div>
 </div>
 </section>
 <footer>Pronunciada · تقييم فونيمي على الجهاز · لا درجات وهمية</footer>
