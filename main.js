@@ -40,11 +40,18 @@ function cleanState(x){
  const seen=new Set(builtins.map(x=>x.id));const extra=x.extra.map(cleanItem).filter(p=>{if(!p||seen.has(p.id))return false;seen.add(p.id);return true});
  return {version:13,profiles,extra,active:profiles.some(p=>p.id===x.active)?x.active:profiles[0].id};
 }
-// V1.6: leave the old localStorage value intact. Import it only if the
-// IndexedDB state does not already exist. Never reset data after a read error.
+// V1.11: keep the original version-1 state record intact. Upgrade all new
+// stores and copy the data in ONE IndexedDB version-change transaction.
+// The audio database, PIN storage, existing backup format and score engine
+// are deliberately unchanged.
 const STATE_DB='deutsch-drill-state';
 const STATE_STORE='state';
 const STATE_KEY='current';
+const STATE_VERSION=2;
+const DATA_STORE='data-v2';
+const RESULT_STORE='attempts-v2';
+const META_KEY='meta',CATALOG_KEY='catalog',PROFILES_KEY='profiles';
+const invalidStorage=()=>Error('تعذر التحقق من البيانات المخزنة. لم تُستبدل بنسخة فارغة.');
 function fromLegacy(){
  const raw=localStorage.getItem(KEY);
  if(raw!==null){
@@ -59,12 +66,113 @@ function fromLegacy(){
  p.sound=localStorage.getItem('drill-sound')!=='off';
  return {state:{version:13,active:p.id,profiles:[p],extra:[]},migrated:false};
 }
+// Validate through the existing V1.10 checks, plus ensure no history keys or
+// attempts would be silently dropped. The stored partition uses the original
+// records, not the normalized copies, preserving every existing reference.
+function checkedState(raw){
+ const cleaned=cleanState(raw);
+ if(!cleaned||raw.version!==13||cleaned.extra.length!==raw.extra.length||cleaned.profiles.length!==raw.profiles.length||cleaned.active!==raw.active)throw invalidStorage();
+ for(let i=0;i<raw.profiles.length;i++){
+  const p=raw.profiles[i],q=cleaned.profiles[i];
+  if(p.id!==q.id||!p.history||typeof p.history!=='object'||Array.isArray(p.history))throw invalidStorage();
+  const keys=Object.keys(p.history);if(keys.length!==Object.keys(q.history).length)throw invalidStorage();
+  for(const k of keys)if(!safeId(k)||!Array.isArray(p.history[k])||!Array.isArray(q.history[k])||p.history[k].length!==q.history[k].length)throw invalidStorage();
+ }
+ return cleaned;
+}
+function profileSettings(profiles){
+ return profiles.map(({history,...settings})=>settings);
+}
+function partitionState(raw,revision,migrated){
+ checkedState(raw);
+ if(!Number.isSafeInteger(revision)||revision<1)throw invalidStorage();
+ const rows=[];let historyCount=0,attemptCount=0;
+ for(const p of raw.profiles){
+  let order=0;
+  for(const [sid,history] of Object.entries(p.history)){
+   rows.push({key:[p.id,sid,0],count:history.length,order:order++});historyCount++;
+   for(let i=0;i<history.length;i++){rows.push({key:[p.id,sid,i+1],attempt:history[i]});attemptCount++}
+  }
+ }
+ return {
+  meta:{format:'deutsch-drill-split-v1',revision,migrated:!!migrated,active:raw.active,profileIds:raw.profiles.map(p=>p.id),catalogCount:raw.extra.length,historyCount,attemptCount},
+  catalog:raw.extra,profiles:profileSettings(raw.profiles),rows
+ };
+}
+// Reconstruct the public version-13 backup shape without creating or changing
+// any score. Headers retain even empty history arrays and original key order.
+function joinState(meta,catalog,profiles,rows){
+ if(meta?.format!=='deutsch-drill-split-v1'||!Number.isSafeInteger(meta.revision)||meta.revision<1||!Array.isArray(catalog)||!Array.isArray(profiles)||!Array.isArray(rows)||!Array.isArray(meta.profileIds)||meta.profileIds.length!==profiles.length||catalog.length!==meta.catalogCount||!Number.isSafeInteger(meta.historyCount)||meta.historyCount<0||!Number.isSafeInteger(meta.attemptCount)||meta.attemptCount<0||rows.length!==meta.historyCount+meta.attemptCount)throw invalidStorage();
+ const buckets=new Map();
+ for(let i=0;i<profiles.length;i++){
+  const p=profiles[i];if(!p||!safeId(p.id)||p.id!==meta.profileIds[i]||buckets.has(p.id))throw invalidStorage();
+  buckets.set(p.id,new Map());
+ }
+ let historyCount=0,attemptCount=0;
+ for(const row of rows){
+  if(!row||!Array.isArray(row.key)||row.key.length!==3)throw invalidStorage();
+  const [pid,sid,index]=row.key,bucket=buckets.get(pid);
+  if(!bucket||!safeId(sid)||!Number.isSafeInteger(index)||index<0)throw invalidStorage();
+  if(!bucket.has(sid))bucket.set(sid,{header:null,attempts:new Map()});
+  const group=bucket.get(sid);
+  if(index===0){
+   if(group.header||!Number.isSafeInteger(row.count)||row.count<0||!Number.isSafeInteger(row.order)||row.order<0)throw invalidStorage();
+   group.header=row;historyCount++;
+  }else{
+   if(group.attempts.has(index)||!row.attempt||typeof row.attempt!=='object')throw invalidStorage();
+   group.attempts.set(index,row.attempt);attemptCount++;
+  }
+ }
+ if(historyCount!==meta.historyCount||attemptCount!==meta.attemptCount)throw invalidStorage();
+ const joined=profiles.map(p=>{
+  const groups=[...buckets.get(p.id).entries()];
+  if(groups.some(([,g])=>!g.header||g.attempts.size!==g.header.count))throw invalidStorage();
+  groups.sort((a,b)=>a[1].header.order-b[1].header.order);
+  const history={};
+  for(let i=0;i<groups.length;i++){
+   const [sid,g]=groups[i];if(g.header.order!==i)throw invalidStorage();
+   const list=[];
+   for(let j=1;j<=g.header.count;j++){if(!g.attempts.has(j))throw invalidStorage();list.push(g.attempts.get(j))}
+   history[sid]=list;
+  }
+  return {...p,history};
+ });
+ return {version:13,active:meta.active,profiles:joined,extra:catalog};
+}
+function writePartition(data,results,parts,replace=false){
+ if(replace)results.clear();
+ data.put(parts.catalog,CATALOG_KEY);
+ data.put(parts.profiles,PROFILES_KEY);
+ for(const row of parts.rows)results.add(row);
+ data.put(parts.meta,META_KEY);
+}
 function openStateDB(){
  return new Promise((resolve,reject)=>{
-  const req=indexedDB.open(STATE_DB,1);let blocked=false;
-  req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STATE_STORE))req.result.createObjectStore(STATE_STORE)};
+  const req=indexedDB.open(STATE_DB,STATE_VERSION);let blocked=false,failure;
+  req.onupgradeneeded=()=>{
+   const db=req.result,tx=req.transaction;
+   if(blocked){tx.abort();return}
+   $('boot-status').textContent='جارٍ تجهيز الحفظ السريع والتحقق من الدروس والنتائج القديمة. قد تستغرق المرة الأولى بعض الوقت؛ لا تغلق التطبيق.';
+   try{
+    if(!db.objectStoreNames.contains(STATE_STORE))db.createObjectStore(STATE_STORE);
+    const data=db.createObjectStore(DATA_STORE),results=db.createObjectStore(RESULT_STORE,{keyPath:'key'});
+    const legacy=tx.objectStore(STATE_STORE).get(STATE_KEY);
+    legacy.onsuccess=()=>{
+     try{
+      const record=legacy.result===undefined?{...fromLegacy(),revision:1}:legacy.result;
+      if(!record||!record.state)throw invalidStorage();
+      const parts=partitionState(record.state,record.revision,record.migrated||legacy.result!==undefined);
+      // Validate the new representation before writing. All changes below
+      // either commit together, or the upgrade rolls back to schema version 1.
+      checkedState(joinState(parts.meta,parts.catalog,parts.profiles,parts.rows));
+      writePartition(data,results,parts);
+      // Never delete/modify the original STATE_STORE record.
+     }catch(e){failure=e;tx.abort()}
+    };
+   }catch(e){failure=e;tx.abort()}
+  };
   req.onsuccess=()=>{if(blocked){req.result.close();return}resolve(req.result)};
-  req.onerror=()=>reject(req.error||Error('تعذر فتح قاعدة البيانات.'));
+  req.onerror=()=>reject(failure||req.error||Error('تعذر فتح قاعدة البيانات.'));
   req.onblocked=()=>{blocked=true;reject(Error('أغلق جميع نوافذ التطبيق الأخرى ثم أعد فتحه.'))};
  });
 }
@@ -72,23 +180,14 @@ const db=await openStateDB();
 db.onversionchange=()=>{db.close();storageError('أغلق التطبيق وأعد فتحه لتحديث قاعدة البيانات.')};
 function initializeState(){
  return new Promise((resolve,reject)=>{
-  const tx=db.transaction(STATE_STORE,'readwrite'), store=tx.objectStore(STATE_STORE);
-  let result, failure;
-  tx.oncomplete=()=>resolve(result);
-  tx.onabort=()=>reject(failure||tx.error||Error('تعذر حفظ قاعدة البيانات.'));
-  const req=store.get(STATE_KEY);
-  req.onsuccess=()=>{
+  const tx=db.transaction([DATA_STORE,RESULT_STORE],'readonly'),data=tx.objectStore(DATA_STORE);
+  const meta=data.get(META_KEY),catalog=data.get(CATALOG_KEY),profiles=data.get(PROFILES_KEY),rows=tx.objectStore(RESULT_STORE).getAll();
+  tx.onabort=()=>reject(tx.error||invalidStorage());
+  tx.oncomplete=()=>{
    try{
-    if(req.result!==undefined){
-     const record=req.result, cleaned=cleanState(record?.state);
-     if(!cleaned||!Number.isSafeInteger(record.revision)||record.revision<1||cleaned.extra.length!==record.state.extra.length||cleaned.profiles.length!==record.state.profiles.length)
-      throw Error('تعذر التحقق من البيانات المخزنة. لم تُستبدل بنسخة فارغة.');
-     result={...record,state:cleaned};return;
-    }
-    const legacy=fromLegacy();
-    result={state:legacy.state,revision:1,migrated:legacy.migrated};
-    store.add(result,STATE_KEY);
-   }catch(e){failure=e;tx.abort()}
+    const m=meta.result,raw=joinState(m,catalog.result,profiles.result,rows.result),cleaned=checkedState(raw);
+    resolve({state:cleaned,revision:m.revision,migrated:m.migrated});
+   }catch(e){reject(e)}
   };
  });
 }
@@ -97,35 +196,77 @@ let state=initial.state, revision=initial.revision;
 let writeQueue=Promise.resolve();
 function storageError(message){const el=$('storage-error');el.textContent=message;el.hidden=!message}
 function storageStatus(){
- $('storage-status').textContent=(initial.migrated?'تم نقل بيانات الإصدار السابق بنجاح. ':'')+
- 'الحفظ المحلي جاهز · '+state.extra.length+' جملة مضافة · '+state.profiles.length+' متدرب. المقاطع البشرية محفوظة في مخزنها المحلي.';
+ $('storage-status').textContent=(initial.migrated?'تم التحقق من نقل البيانات السابقة. ':'')+
+ 'الحفظ المحلي السريع جاهز · '+state.extra.length+' جملة مضافة · '+state.profiles.length+' متدرب. المقاطع البشرية محفوظة في مخزنها المحلي.';
 }
-function writeState(snapshot){
+// All writes share the revision check and are atomic. Normal practice never
+// reads or writes the catalogue, and an attempt writes just one new result,
+// its small per-sentence counter, and the revision metadata.
+function writeState(kind,payload){
  return new Promise((resolve,reject)=>{
-  const tx=db.transaction(STATE_STORE,'readwrite'), store=tx.objectStore(STATE_STORE);
-  let failure, nextRevision;
+  const needsResults=kind==='attempt'||kind==='replace';
+  const tx=db.transaction(needsResults?[DATA_STORE,RESULT_STORE]:[DATA_STORE],'readwrite'),data=tx.objectStore(DATA_STORE),results=needsResults?tx.objectStore(RESULT_STORE):null;
+  let failure,nextRevision;
+  const abort=e=>{failure=e;try{tx.abort()}catch{}};
   tx.oncomplete=()=>{revision=nextRevision;resolve()};
   tx.onabort=()=>reject(failure||tx.error||Error('تعذر حفظ البيانات.'));
-  const req=store.get(STATE_KEY);
+  const req=data.get(META_KEY);
   req.onsuccess=()=>{
    try{
-    if(req.result?.revision!==revision)throw Error('تغيرت البيانات في نافذة أخرى. صدّر نسخة احتياطية عند الحاجة ثم أغلق النوافذ وأعد فتح التطبيق.');
+    const old=req.result;
+    if(old?.format!=='deutsch-drill-split-v1'||old.revision!==revision)throw Error('تغيرت البيانات في نافذة أخرى. صدّر نسخة احتياطية عند الحاجة ثم أغلق النوافذ وأعد فتح التطبيق.');
+    if(revision>=Number.MAX_SAFE_INTEGER)throw invalidStorage();
     nextRevision=revision+1;
-    store.put({state:snapshot,revision:nextRevision,migrated:initial.migrated},STATE_KEY);
-   }catch(e){failure=e;tx.abort()}
+    const meta={...old,revision:nextRevision};
+    if(kind==='profiles'){
+     const ids=payload.profiles.map(p=>p.id);
+     if(!ids.includes(payload.active)||new Set(ids).size!==ids.length||old.profileIds.some(id=>!ids.includes(id)))throw invalidStorage();
+     data.put(payload.profiles,PROFILES_KEY);meta.active=payload.active;meta.profileIds=ids;data.put(meta,META_KEY);
+    }else if(kind==='catalog'){
+     data.put(payload.catalog,CATALOG_KEY);meta.catalogCount=payload.catalog.length;data.put(meta,META_KEY);
+    }else if(kind==='replace'){
+     const parts={...payload,meta:{...payload.meta,revision:nextRevision,migrated:old.migrated}};
+     writePartition(data,results,parts,true);
+    }else if(kind==='attempt'){
+     const {pid,sid,count,order,attempt}=payload;
+     if(!old.profileIds.includes(pid)||!safeId(sid)||!Number.isSafeInteger(count)||count<0||!Number.isSafeInteger(order)||order<0)throw invalidStorage();
+     const headerReq=results.get([pid,sid,0]);
+     headerReq.onsuccess=()=>{
+      try{
+       const header=headerReq.result;
+       if(header?header.count!==count:count!==0)throw invalidStorage();
+       results.put({key:[pid,sid,0],count:count+1,order:header?header.order:order});
+       results.add({key:[pid,sid,count+1],attempt});
+       if(!header)meta.historyCount++;
+       meta.attemptCount++;data.put(meta,META_KEY);
+      }catch(e){abort(e)}
+     };
+    }else throw invalidStorage();
+   }catch(e){abort(e)}
   };
  });
 }
-function save(candidate=state){
- // Capture the data at the moment of the action, not later in the queue.
- let snapshot;
- try{snapshot={...candidate,profiles:structuredClone(candidate.profiles),extra:candidate.extra.slice()}}catch(e){storageError('تعذر حفظ البيانات. صدّر نسخة احتياطية قبل إغلاق التطبيق.');return Promise.resolve(false)}
+function enqueueWrite(kind,payload){
  const job=writeQueue.then(async()=>{
-  try{await writeState(snapshot);storageError('');return true}
+  try{await writeState(kind,payload);storageError('');return true}
   catch(e){storageError('تعذر الحفظ: '+String(e.message||e)+' احتفظ بنسخة احتياطية قبل إغلاق التطبيق.');return false}
  });
  writeQueue=job.then(()=>undefined,()=>undefined);
  return job;
+}
+function save(candidate=state,kind='profiles'){
+ try{
+  // Capture only the affected partition. Existing immutable cards are not
+  // cloned or serialized for position changes, profile settings or results.
+  if(kind==='profiles')return enqueueWrite(kind,{active:candidate.active,profiles:structuredClone(profileSettings(candidate.profiles))});
+  if(kind==='catalog')return enqueueWrite(kind,{catalog:candidate.extra.slice()});
+  if(kind==='replace')return enqueueWrite(kind,partitionState(structuredClone(candidate),revision,initial.migrated));
+  throw invalidStorage();
+ }catch(e){storageError('تعذر تجهيز البيانات للحفظ. صدّر نسخة احتياطية قبل إغلاق التطبيق.');return Promise.resolve(false)}
+}
+function saveAttempt(who,sid,attempt){
+ const keys=Object.keys(who.history),order=keys.indexOf(sid);
+ return enqueueWrite('attempt',{pid:who.id,sid,count:(who.history[sid]||[]).length,order:order<0?keys.length:order,attempt:structuredClone(attempt)});
 }
 const profile=()=>state.profiles.find(p=>p.id===state.active);
 const all=()=>[...builtins,...state.extra];
@@ -415,7 +556,7 @@ async function record(){
     const words=(Array.isArray(r.words)?r.words:[]).map(w=>({text:str(w.text,100),score:pct(w.prob),omitted:!!w.omitted,phones:(Array.isArray(w.phones)?w.phones:[]).map(p=>({ipa:str(p.ipa,30),score:pct(p.prob)}))}));
     const attempt={score:n,goal,date:new Date().toISOString(),completeness:pct(r.completeness),words};
     // Save before animation, so an interrupted animation cannot lose a completed result.
-    (who.history[item.id]??=[]).push(attempt);const saved=await save();saveEnd=performance.now();lastReached=n>=goal;lastAttemptGoal=goal;
+    const saved=await saveAttempt(who,item.id,attempt);if(saved)(who.history[item.id]??=[]).push(attempt);saveEnd=performance.now();lastReached=saved&&n>=goal;lastAttemptGoal=goal;
     gauge(0);scoringView();await new Promise(r=>setTimeout(r,70));await animateScore(n,goal);renderWords(attempt);const elapsed=((performance.now()-begin)/1000).toFixed(1);
     $('timing-details').hidden=false;$('timing-breakdown').textContent='تجهيز الصوت: '+((decodeEnd-begin)/1000).toFixed(1)+' ث · تحليل المحرك: '+((scoreEnd-decodeEnd)/1000).toFixed(1)+' ث · حفظ النتيجة: '+((saveEnd-scoreEnd)/1000).toFixed(1)+' ث · عرض النتيجة: '+((performance.now()-saveEnd)/1000).toFixed(1)+' ث';
     status((n>=who.goal?'حققت الهدف النهائي!':n>=goal?'حققت الهدف المرحلي!':'أعد المحاولة بهدوء.')+' · '+elapsed+' ثانية'+(saved?'':' · تعذر حفظ النتيجة'));
@@ -708,7 +849,7 @@ $('custom-add').onclick=async()=>{
  try{
   if(prepared)x.target=prepared.target;
   else {const target=await prepareSchoolTarget(text);if(target)x.target=target}
-  const extra=existing?state.extra.map(old=>old.id===x.id?x:old):[...state.extra,x];if(!await save({...state,extra})){notice.textContent='تعذر حفظ الجملة. حاول مرة أخرى.';return}
+  const extra=existing?state.extra.map(old=>old.id===x.id?x:old):[...state.extra,x];if(!await save({...state,extra},'catalog')){notice.textContent='تعذر حفظ الجملة. حاول مرة أخرى.';return}
   state.extra=extra;storageStatus();
   for(const id of ['custom-text','custom-ipa','custom-ar'])$(id).value='';
   notice.textContent=hasTarget(x)?'حُفظت الجملة وجُهّز هدفها الفونيمي.':'حُفظت الجملة للتدريب والاستماع. يلزم تجهيز هدفها للحصول على درجة.';
@@ -737,7 +878,7 @@ $('import-confirm').onclick=async()=>{const input=$('import-pack');if(!requireMa
  }
  if(!requireManager())throw Error('قُفلت الإدارة قبل بدء الحفظ. أعد فتحها واستيراد الملف.');
  await storeReferences(clips);
- if(!await save({...state,extra}))throw Error('تعذر حفظ الدروس؛ تحقق من المساحة المتاحة.');state.extra=extra;storageStatus();
+ if(!await save({...state,extra},'catalog'))throw Error('تعذر حفظ الدروس؛ تحقق من المساحة المتاحة.');state.extra=extra;storageStatus();
  settingsStatus(`أضيفت ${added} جملة · جُهّزت ${updated} جملة · تم تجاهل ${ignored} مكررة أو متعارضة.`+(clips.length?` حُفظ ${clips.length} مقطع صوت بشري على الجهاز.`:''));if(current.id){current=all().find(x=>x.id===current.id)||current;render()}
  }catch(e){settingsStatus('تعذر الاستيراد: '+String(e.message||e))}finally{input.value='';managerFileBusy=false;$('app-content').inert=false;managerFileButtons()}};
 $('restore-confirm').onclick=async()=>{const input=$('restore');if(!requireManager()||managerFileBusy||!input.files?.length)return;managerFileBusy=true;managerFileButtons();$('app-content').inert=true;try{
@@ -746,7 +887,7 @@ $('restore-confirm').onclick=async()=>{const input=$('restore');if(!requireManag
  if(!requireManager())throw Error('قُفلت الإدارة قبل الاستعادة.');
  if(!confirm('ستستبدل هذه النسخة النتائج والدروس الخاصة الحالية. هل تريد المتابعة؟'))return;
  if(!requireManager())throw Error('قُفلت الإدارة قبل الاستعادة.');
- if(!await save(restored))throw Error('تعذر حفظ النسخة المستعادة؛ بقيت البيانات الحالية كما هي.');
+ if(!await save(restored,'replace'))throw Error('تعذر حفظ النسخة المستعادة؛ بقيت البيانات الحالية كما هي.');
  state=restored;current=all().find(x=>x.id===profile().position)||builtins[0];libraryLevel=current.level;showSummary=false;render();storageStatus();settingsStatus('تمت استعادة النسخة الاحتياطية.');
  }catch(e){settingsStatus('تعذر الاستعادة: '+String(e.message||e))}finally{input.value='';managerFileBusy=false;$('app-content').inert=false;managerFileButtons()}};
 const FAMILY_MAGIC='DDPACK1\n',FAMILY_CHUNK=8*1024*1024;
@@ -788,7 +929,7 @@ async function importFamily(file){
   }
   if(!requireManager())throw Error('قُفلت الإدارة قبل الحفظ. أعد فتحها ثم تابع.');
   await storeReferences(clips);audioCount+=clips.length;
-  if(extra.length!==state.extra.length){if(!await save({...state,extra}))throw Error('تعذر حفظ الدروس. تحقق من المساحة المتاحة.');state.extra=extra}
+  if(extra.length!==state.extra.length){if(!await save({...state,extra},'catalog'))throw Error('تعذر حفظ الدروس. تحقق من المساحة المتاحة.');state.extra=extra}
   storageStatus();settingsStatus('استيراد العائلة: '+added+' جملة جديدة · '+audioCount+' مقطعًا محفوظًا…');
  }
  current=all().find(x=>x.id===profile().position)||builtins[0];render();
