@@ -38,13 +38,38 @@
 #lesson-search-results{min-height:20px;margin:2px 0 0}
 #lesson-search-results:empty{display:none}
 @media(max-width:350px){.lesson-search-row button{padding-inline:8px}}
+/* V1.9: one persistent, state-aware practice toolbar.  Its measured height
+   is reserved below the document, so scrolling never hides the last content. */
+body.practice-dock-visible main{padding-bottom:calc(40px + var(--dock-space,90px))}
+body.practice-dock-visible #inline-listen,body.practice-dock-visible #inline-record,body.practice-dock-visible #inline-result-actions{display:none}
+#practice-dock{position:fixed;inset-inline:0;bottom:0;z-index:10;max-width:760px;margin-inline:auto;padding:8px 14px calc(8px + env(safe-area-inset-bottom,0px));background:var(--bg);border-top:1px solid #405672;box-shadow:0 -4px 18px #0005}
+.dock-row{display:flex;align-items:center;gap:8px;min-width:0}
+.dock-row>button{flex:1;min-width:0;min-height:44px;font-size:15px;line-height:1.25;padding:8px 6px}
+.dock-row>button.dock-wide{flex:1.35}
+.dock-recording{display:flex;align-items:center;justify-content:center;gap:8px;flex:0 0 auto;min-width:0;color:#ffadba;font-size:14px;font-weight:650;white-space:nowrap}
+.dock-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#ff657e;flex:none}
+#dock-time{font-variant-numeric:tabular-nums;direction:ltr}
+#dock-wait{min-height:44px;display:flex;align-items:center;justify-content:center;gap:8px;color:#ffd98b;text-align:center;font-size:15px}
+#dock-message{color:#ffd98b;text-align:center;font-size:13px;margin:0 0 6px;overflow-wrap:anywhere}
+#dock-after>button{font-size:14px}
+@media(max-width:350px){#practice-dock{padding-inline:9px}.dock-row{gap:5px}.dock-row>button{font-size:14px}#dock-after>button{font-size:13px}.dock-recording{gap:5px;font-size:13px}}
+@media(min-width:650px){#practice-dock{padding-inline:24px;border-inline:1px solid #405672;border-radius:14px 14px 0 0}}
+/* Management is a separate, locked settings surface. Hidden forms cannot
+   participate in focus navigation, and privileged actions are also guarded in JS. */
+#manager-panel form[hidden],#manager-panel label[hidden],#manager-tools[hidden]{display:none!important}
+#manager-panel input[type=password]{letter-spacing:.12em;text-align:center;direction:ltr}
+#manager-panel .manager-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#manager-panel .manager-row button{flex:1}
+#manager-recovery-output{display:block;color:var(--blue);font:700 17px/1.5 monospace;direction:ltr;overflow-wrap:anywhere;user-select:all;text-align:center;border:1px solid var(--line);border-radius:8px;padding:10px;background:#0e1e32}
+#manager-message:empty{display:none}
+#manager-panel h2{margin-bottom:0}
 </style>
 </head>
 <body><main>
 <p id="boot-status" class="notice" role="status">جارٍ فتح بيانات التطبيق والتحقق منها…</p>
 <p id="storage-error" class="notice" role="alert" hidden></p>
 <div id="app-content" hidden>
-<header><div><div class="brand" dir="ltr">DEUTSCH DRILL</div><h1>Ramadan <span class="version">V1.8</span></h1></div><div class="profile"><select id="profile" aria-label="المتدرب"></select></div></header>
+<header><div><div class="brand" dir="ltr">DEUTSCH DRILL</div><h1>Ramadan <span class="version">V1.9</span></h1></div><div class="profile"><select id="profile" aria-label="المتدرب"></select></div></header>
 <nav aria-label="التنقل"><button class="active" id="tab-practice">التدريب</button><button id="tab-library">المكتبة</button><button id="tab-settings">الإعدادات</button></nav>
 <section id="practice">
 <div class="panel">
@@ -64,12 +89,12 @@
 <div id="de" class="sentence" dir="ltr" lang="de"></div>
 <div id="ipa" class="ipa" dir="ltr"></div>
 <div id="ar" class="ar"></div>
-<div class="row"><button id="listen" class="primary">🔊 Anhören · استمع</button><button id="listen-stop">إيقاف الصوت</button></div>
+<div class="row" id="inline-listen"><button id="listen" class="primary">🔊 Anhören · استمع</button><button id="listen-stop">إيقاف الصوت</button></div>
 <p id="reference-source" class="muted" aria-live="polite"></p>
 <button id="listen-tts" class="ghost" style="width:100%" hidden>استمع بالصوت الآلي بدلًا منه</button>
 <div class="row" style="margin-top:10px"><label>السرعة <select id="speed"><option value="0.75">بطيئة</option><option value="1">عادية</option><option value="1.15">سريعة</option></select></label><label>التكرار <select id="repeats"><option value="1">مرة 1</option><option value="2">مرتان 2</option><option value="3">3 مرات</option><option value="5">5 مرات</option></select></label></div>
 <p id="unprepared" class="notice" hidden>الاستماع متاح. يلزم تجهيز الهدف الفونيمي لهذه الجملة قبل تفعيل تقييمها.</p>
-<div class="actions"><button id="load">تحميل المحرك</button><button id="record" class="record">🎙 تسجيل</button><button id="stop" class="primary">إيقاف وتقييم</button></div>
+<div class="actions" id="inline-record"><button id="load">تحميل المحرك</button><button id="record" class="record">🎙 تسجيل</button><button id="stop" class="primary">إيقاف وتقييم</button></div>
 <div id="prompt-status-slot"><progress id="busy" hidden aria-label="جارٍ العمل"></progress>
 <p id="status" role="status" aria-live="polite"></p></div>
 </div>
@@ -77,12 +102,33 @@
 <svg class="gauge" viewBox="0 0 300 170" role="img" aria-label="عداد تقييم النطق"><g id="arcs"></g><line id="needle" x1="150" y1="145" x2="150" y2="145" stroke="#f4f7fb" stroke-width="4" stroke-linecap="round"/><circle cx="150" cy="145" r="7" fill="#f4f7fb"/><text id="score" x="150" y="106" fill="white" text-anchor="middle" font-size="32" font-weight="700">—</text><text x="19" y="164" fill="#a9bad0" font-size="12">0</text><text x="268" y="164" fill="#a9bad0" font-size="12">100</text></svg>
 <div class="result"><div class="metric"><b id="attempts">0</b><span>المحاولات</span></div><div class="metric"><b id="best">—</b><span>أفضل نتيجة</span></div><div class="metric"><b id="target-score">90%</b><span>الهدف الحالي</span></div></div>
 <div id="result-status-slot"></div>
-<div class="nav-actions"><button id="next" class="success">Weiter · التالي</button><button id="retry">↻ إعادة المحاولة</button></div>
+<div class="nav-actions" id="inline-result-actions"><button id="next" class="success">Weiter · التالي</button><button id="retry">↻ إعادة المحاولة</button></div>
 <div class="secondary-nav"><button id="prev" class="ghost">Zurück · السابق</button><button id="skip" class="ghost">تجاوز مؤقتًا ↶</button></div>
 <p id="nav-note" class="muted"></p>
 <div id="reward" class="reward" hidden><h2 id="reward-title"></h2><p id="reward-text"></p><div class="row"><button id="review">مراجعة الجمل</button><button id="next-lesson" class="success">الدرس التالي</button></div><button id="reward-library" class="ghost" style="width:100%;margin-top:8px">المكتبة</button></div>
 <audio id="audio" controls preload="none" hidden aria-label="استمع إلى تسجيلك"></audio>
 <div id="words"></div><p id="feedback" class="muted"></p><div id="focus" hidden><h3>تدريب الكلمات الصعبة</h3><div id="focus-words" class="row tight"></div></div>
+</div>
+</div>
+<div id="practice-dock" role="group" aria-label="التحكم السريع في التدريب" hidden>
+<p id="dock-message" role="status" hidden></p>
+<div id="dock-idle" class="dock-row" hidden>
+<button id="dock-listen" type="button" class="primary">🔊 استمع</button>
+<button id="dock-record" type="button" class="record">🎙 تسجيل</button>
+<button id="dock-load" type="button" hidden>تحميل المحرك</button>
+</div>
+<div id="dock-playing" class="dock-row" hidden>
+<button id="dock-stop-sound" type="button">■ إيقاف الصوت</button>
+</div>
+<div id="dock-recording" class="dock-row" hidden>
+<div class="dock-recording"><span class="dock-dot" aria-hidden="true"></span><span>تسجيل</span><span id="dock-time" role="timer" aria-live="off">00:00</span></div>
+<button id="dock-stop" type="button" class="primary dock-wide">■ إيقاف وتقييم</button>
+</div>
+<div id="dock-wait" role="status" hidden></div>
+<div id="dock-after" class="dock-row" hidden>
+<button id="dock-listen-again" type="button" class="primary">🔊 استمع</button>
+<button id="dock-retry" type="button">↻ إعادة المحاولة</button>
+<button id="dock-next" type="button" class="success">التالي</button>
 </div>
 </div>
 </section>
@@ -97,11 +143,38 @@
 <div class="panel"><h2>مراجعة الكلمات والجمل</h2><p id="library-stats" class="muted"></p><div id="review-list"></div></div>
 </section>
 <section id="settings" hidden>
+<div class="panel stack" id="manager-panel">
+<div class="between"><h2>إدارة التطبيق</h2><span class="pill" id="manager-state">🔒 وضع الأطفال</span></div>
+<p class="muted" id="manager-help">إعدادات الإدارة محمية برمز خاص. التدريب والمكتبة متاحان للجميع.</p>
+<button type="button" class="primary" id="manager-open">تهيئة رمز المدير</button>
+<form id="manager-unlock-form" class="stack" hidden>
+<label>رمز المدير (6 أرقام)<input type="password" id="manager-pin" inputmode="numeric" maxlength="6" autocomplete="off" required></label>
+<div class="manager-row"><button type="submit" class="primary" id="manager-unlock">دخول المدير</button><button type="button" id="manager-cancel-unlock">إلغاء</button></div>
+<button type="button" class="ghost" id="manager-recover">نسيت الرمز؟</button>
+</form>
+<form id="manager-new-form" class="stack" hidden>
+<h3 id="manager-new-title">اختيار رمز المدير</h3>
+<label id="manager-recovery-label" hidden>رمز الاسترداد<input type="password" id="manager-recovery" dir="ltr" maxlength="50" autocomplete="off" spellcheck="false"></label>
+<label>رمز جديد (6 أرقام)<input type="password" id="manager-new-pin" inputmode="numeric" maxlength="6" autocomplete="new-password" required></label>
+<label>تأكيد الرمز الجديد<input type="password" id="manager-confirm-pin" inputmode="numeric" maxlength="6" autocomplete="new-password" required></label>
+<div class="manager-row"><button type="submit" class="primary" id="manager-save-pin">حفظ الرمز</button><button type="button" id="manager-cancel-new">إلغاء</button></div>
+</form>
+<div id="manager-recovery-panel" class="stack notice" hidden>
+<strong>رمز الاسترداد الجديد</strong>
+<p>احتفظ به خارج التطبيق في مكان آمن. لن يظهر مرة أخرى، ولا تستعمل رمزًا قديمًا بعد تغييره.</p>
+<output id="manager-recovery-output" dir="ltr"></output>
+<button type="button" id="manager-recovery-done" class="primary">حفظته في مكان آمن</button>
+</div>
+<div class="manager-row" id="manager-actions" hidden><button type="button" id="manager-lock">🔒 قفل الإدارة</button><button type="button" id="manager-change" class="ghost">تغيير الرمز</button></div>
+<p id="manager-message" class="warn" role="status" aria-live="polite"></p>
+</div>
+<div id="manager-tools" hidden inert>
 <div class="panel stack"><h2>تثبيت Deutsch Drill</h2><div class="row tight" style="align-items:center"><img id="install-icon" alt="" width="52" height="52" style="flex:0 0 52px;border-radius:12px" hidden><div style="flex:1"><strong>Deutsch Drill – Ramadan</strong><p id="install-status" class="muted" role="status">يمكنك تثبيت التطبيق على الشاشة الرئيسية.</p></div></div><button id="install-app" class="primary">تثبيت التطبيق على الهاتف</button><p id="offline-status" class="muted">تحتاج الجلسة الأولى إلى الإنترنت لتحميل الواجهة ومحرك النطق.</p></div>
 <div class="panel stack"><h2>المتدربون</h2><label>اسم متدرب جديد<input id="new-profile" maxlength="40" placeholder="الاسم"></label><button id="add-profile">إضافة متدرب</button><p class="muted">تحفظ الأسماء والنتائج على هذا الجهاز، ولا ترسل التسجيلات.</p></div>
 <div class="panel stack"><h2>إعدادات التدريب</h2><label>الهدف النهائي (%) <input id="goal" type="number" min="50" max="100" step="1" value="90"></label><label class="check"><input id="adaptive" type="checkbox"> أهداف مرحلية حسب أفضل محاولة سابقة</label><label class="check"><input id="sound" type="checkbox" checked> المؤثرات الصوتية</label><p class="muted">الأهداف المرحلية تساعد على التدرج، لكن إتقان الدرس يبقى مرتبطًا بالهدف النهائي.</p></div>
 <div class="panel stack"><h2>أضف جملة خاصة</h2><label>الجملة بالألمانية<input id="custom-text" lang="de" dir="ltr" maxlength="500" placeholder="Ich lerne jeden Tag Deutsch."></label><label>IPA (اختياري)<input id="custom-ipa" dir="ltr" maxlength="1000"></label><label>الترجمة العربية (اختيارية)<input id="custom-ar" maxlength="1000"></label><label>المستوى<select id="custom-level" dir="ltr"><option>A1.1</option><option>A1.2</option><option>A2.1</option><option>A2.2</option><option>B1.1</option><option>B1.2</option></select></label><button id="custom-add">حفظ في جملي</button><p class="notice">الجمل الجديدة متاحة للاستماع فورًا؛ التقييم الحقيقي يحتاج ملف أهداف فونيمية مجهّزًا مسبقًا.</p></div>
-<div class="panel stack"><h2>استيراد الدروس وحفظ نسخة</h2><p id="storage-status" class="muted" role="status"></p><label>اختر ملف درس JSON<input id="import-pack" type="file" accept=".json,application/json"></label><p class="muted">تُحفظ المقاطع الصوتية البشرية المستوردة على هذا الجهاز فقط. احتفظ بملف الدرس الصوتي الأصلي لاستعادتها؛ النسخة الاحتياطية للنتائج لا تشمل المقاطع.</p><button id="export-pack">تصدير الدروس والأهداف الجاهزة</button><button id="export-pending">تصدير الجمل التي تحتاج تجهيزًا</button><details><summary>النسخ الاحتياطي للمتدربين والنتائج</summary><div class="stack" style="margin-top:10px"><button id="backup">تصدير النسخة الاحتياطية</button><label>استعادة نسخة احتياطية<input id="restore" type="file" accept=".json,application/json"></label></div></details><p id="settings-status" role="status" class="muted"></p></div>
+<div class="panel stack"><h2>استيراد الدروس وحفظ نسخة</h2><p id="storage-status" class="muted" role="status"></p><label>اختر ملف درس JSON<input id="import-pack" type="file" accept=".json,application/json"></label><button type="button" id="import-confirm" class="primary" disabled>استيراد الملف المحدد</button><p class="muted">تُحفظ المقاطع الصوتية البشرية المستوردة على هذا الجهاز فقط. احتفظ بملف الدرس الصوتي الأصلي لاستعادتها؛ النسخة الاحتياطية للنتائج لا تشمل المقاطع.</p><button id="export-pack">تصدير الدروس والأهداف الجاهزة</button><button id="export-pending">تصدير الجمل التي تحتاج تجهيزًا</button><details><summary>النسخ الاحتياطي للمتدربين والنتائج</summary><div class="stack" style="margin-top:10px"><button id="backup">تصدير النسخة الاحتياطية</button><label>استعادة نسخة احتياطية<input id="restore" type="file" accept=".json,application/json"></label><button type="button" id="restore-confirm" class="primary" disabled>استعادة الملف المحدد</button></div></details><p id="settings-status" role="status" class="muted"></p></div>
+</div>
 </section>
 <footer>Pronunciada · تقييم فونيمي على الجهاز · لا درجات وهمية</footer>
 </div></main><script type="module" src="/main.js"></script></body></html>

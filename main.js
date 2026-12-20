@@ -132,6 +132,8 @@ const all=()=>[...builtins,...state.extra];
 const groups=()=>{const map=new Map();for(const x of all()){const k=x.level+'|'+x.lesson;if(!map.has(k))map.set(k,{key:k,level:x.level,title:x.title,items:[]});map.get(k).items.push(x)}return [...map.values()].sort((a,b)=>LEVELS.indexOf(a.level)-LEVELS.indexOf(b.level))};
 let current=all().find(x=>x.id===profile().position)||builtins[0];
 let libraryLevel=current.level,phase='idle',engine=null,rec=null,stream=null,timer=null,started=0,recordingURL=null,activeTab='practice',speechToken=0,fx=null,animation=0,showSummary=false;
+// Presentation-only state: deliberately not included in the persistent data.
+let speechPlaying=false,resultShown=false;
 const group=()=>groups().find(g=>g.key===current.level+'|'+current.lesson);
 const hist=(x=current,p=profile())=>p.history[x.id]||[];
 const best=(x=current,p=profile())=>{const h=hist(x,p);return h.length?Math.max(...h.map(a=>a.score)):null};
@@ -140,10 +142,14 @@ function goalFor(x=current){const p=profile(),b=best(x);return p.adaptive&&b!==n
 const point=(n,r)=>[150-r*Math.cos(n*Math.PI/100),145-r*Math.sin(n*Math.PI/100)];
 for(let n=0;n<100;n+=2){const p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('d',`M${point(n,120)} A120 120 0 0 1 ${point(n+2,120)}`);p.setAttribute('stroke',color(n));p.setAttribute('stroke-width',20);p.setAttribute('fill','none');$('arcs').append(p)}
 function gauge(n){$('score').textContent=n==null?'—':n+'%';$('score').setAttribute('fill',n==null?'#f4f7fb':color(n));const p=n==null?[150,145]:point(n,100);$('needle').setAttribute('x2',p[0]);$('needle').setAttribute('y2',p[1])}
-function status(s){$('status').textContent=s}
+function status(s){
+ $('status').textContent=s;
+ if(phase==='recording')updateDockTime();
+ else renderDock();
+}
 function statusAt(where){const slot=$(where+'-status-slot');if($('status').parentNode!==slot)slot.append($('busy'),$('status'))}
 function scrollPanel(id){$(id).scrollIntoView({behavior:'auto',block:'start',inline:'nearest'})}
-function scoringView(){statusAt('result');scrollPanel('result-panel')}
+function scoringView(){resultShown=true;statusAt('result');scrollPanel('result-panel')}
 function settingsStatus(s){$('settings-status').textContent=s}
 function silence(){if(fx){const old=fx;fx=null;old.close().catch(()=>{})}}
 function unlockSound(){if(!profile().sound)return;try{fx??=new AudioContext();if(fx.state==='suspended')fx.resume().catch(()=>{})}catch{}}
@@ -183,7 +189,7 @@ function renderReference(){
  const ready=!!reference;const label=$('reference-source');
  label.textContent=referenceLoading?'جارٍ التحقق من الصوت الأصلي…':ready?'🎧 الصوت البشري الأصلي · '+reference.source:'الصوت الآلي';
  label.classList.toggle('good',ready);$('listen-tts').hidden=!ready;$('listen-tts').disabled=phase!=='idle';
- $('listen').disabled=phase!=='idle'||referenceLoading;
+ $('listen').disabled=phase!=='idle'||referenceLoading;renderDock();
 }
 async function refreshReference(){
  const token=++referenceRequest,item=current;reference=null;referenceLoading=true;renderReference();
@@ -195,16 +201,17 @@ function releaseReference(){
  if(!activeReference)return;
  const {player,url}=activeReference;activeReference=null;player.onended=null;player.onerror=null;player.pause();player.removeAttribute('src');player.load();URL.revokeObjectURL(url);
 }
-function cancelSpeech(){speechToken++;releaseReference();try{window.speechSynthesis?.cancel()}catch{}}
+function finishSpeech(token){if(token!==speechToken)return;speechPlaying=false;renderDock()}
+function cancelSpeech(){speechToken++;releaseReference();try{window.speechSynthesis?.cancel()}catch{}speechPlaying=false;renderDock()}
 function playReference(count){
  if(phase!=='idle'||!reference)return;
  silence();$('audio').pause();cancelSpeech();const token=speechToken;
- const url=URL.createObjectURL(reference.blob),player=new Audio(url);activeReference={player,url};
- const failed=()=>{if(token!==speechToken)return;releaseReference();status('تعذر تشغيل التسجيل الأصلي. يمكنك اختيار الصوت الآلي.')};
+ const url=URL.createObjectURL(reference.blob),player=new Audio(url);activeReference={player,url};speechPlaying=true;renderDock();
+ const failed=()=>{if(token!==speechToken)return;releaseReference();finishSpeech(token);status('تعذر تشغيل التسجيل الأصلي. يمكنك اختيار الصوت الآلي.')};
  function once(n){
   if(token!==speechToken||phase!=='idle'||n<1)return;
   player.currentTime=0;player.playbackRate=profile().speed;player.preservesPitch=true;
-  player.onended=()=>{if(token!==speechToken)return;if(n>1)setTimeout(()=>once(n-1),300);else releaseReference()};
+  player.onended=()=>{if(token!==speechToken)return;if(n>1)setTimeout(()=>once(n-1),300);else{releaseReference();finishSpeech(token)}};
   player.onerror=failed;player.play().catch(failed);
  }
  once(count);
@@ -214,13 +221,22 @@ function speak(text,count=1){
  if(!window.speechSynthesis||!window.SpeechSynthesisUtterance){status('النطق الآلي غير متاح في هذا المتصفح.');return}
  if(!str(text))return;
  silence();$('audio').pause();cancelSpeech();const token=speechToken;
- function once(n){if(token!==speechToken||phase!=='idle'||n<=0)return;const u=new SpeechSynthesisUtterance(text);u.lang='de-DE';u.rate=profile().speed;const voices=speechSynthesis.getVoices();const v=voices.find(v=>v.lang.toLowerCase()==='de-de')||voices.find(v=>v.lang.toLowerCase().startsWith('de'));if(v)u.voice=v;u.onend=()=>{if(n>1)setTimeout(()=>once(n-1),300)};u.onerror=e=>{if(token===speechToken&&e.error!=='interrupted'&&e.error!=='canceled')status('تعذر تشغيل الصوت الألماني. تحقق من أصوات Android.')};speechSynthesis.speak(u)}
+ speechPlaying=true;renderDock();
+ function once(n){
+  if(token!==speechToken||phase!=='idle'||n<=0)return;
+  try{
+   const u=new SpeechSynthesisUtterance(text);u.lang='de-DE';u.rate=profile().speed;const voices=speechSynthesis.getVoices();const v=voices.find(v=>v.lang.toLowerCase()==='de-de')||voices.find(v=>v.lang.toLowerCase().startsWith('de'));if(v)u.voice=v;
+   u.onend=()=>{if(token!==speechToken)return;if(n>1)setTimeout(()=>once(n-1),300);else finishSpeech(token)};
+   u.onerror=e=>{if(token!==speechToken)return;finishSpeech(token);if(e.error!=='interrupted'&&e.error!=='canceled')status('تعذر تشغيل الصوت الألماني. تحقق من أصوات Android.')};
+   speechSynthesis.speak(u);
+  }catch(e){if(token===speechToken){finishSpeech(token);status('تعذر تشغيل الصوت الألماني. تحقق من أصوات Android.')}}
+ }
  once(count);
 }
 function clearAudio(){$('audio').pause();$('audio').removeAttribute('src');$('audio').load();$('audio').hidden=true;if(recordingURL)URL.revokeObjectURL(recordingURL);recordingURL=null}
 function renderProfiles(){const el=$('profile');el.replaceChildren();for(const p of state.profiles){const o=document.createElement('option');o.value=p.id;o.textContent=p.name;el.append(o)}el.value=state.active}
 function renderSettings(){const p=profile();$('goal').value=p.goal;$('adaptive').checked=p.adaptive;$('sound').checked=p.sound;$('speed').value=p.speed;$('repeats').value=p.repeats}
-function showTab(tab){if(phase!=='idle')return;cancelSpeech();activeTab=tab;for(const t of ['practice','library','settings']){$(t).hidden=t!==tab;$('tab-'+t).classList.toggle('active',t===tab)}if(tab==='library'){renderLibrary();scrollPanel('library')}if(tab==='settings'){renderSettings();scrollPanel('settings')}if(tab==='practice')scrollPanel('prompt-panel')}
+function showTab(tab){if(phase!=='idle')return;if(activeTab==='settings'&&tab!=='settings')lockManager(true);cancelSpeech();activeTab=tab;for(const t of ['practice','library','settings']){$(t).hidden=t!==tab;$('tab-'+t).classList.toggle('active',t===tab)}if(tab==='library'){renderLibrary();scrollPanel('library')}if(tab==='settings'){renderSettings();renderManager();scrollPanel('settings')}renderDock();if(tab==='practice')scrollPanel('prompt-panel')}
 function choose(x){if(phase!=='idle'||!x)return;current=x;libraryLevel=x.level;profile().position=x.id;showSummary=false;save();render();showTab('practice')}
 function controls(){
  const g=group(),idx=g.items.findIndex(x=>x.id===current.id),idle=phase==='idle',h=hist(),b=best(),threshold=goalFor();
@@ -239,9 +255,63 @@ function controls(){
  $('goal-label').textContent='الهدف النهائي '+profile().goal+'%';
  $('nav-note').textContent=unlocked?'يمكنك المتابعة أو إعادة المحاولة.':'حقّق الهدف الحالي للمتابعة، أو اختر التجاوز المؤقت.';
  const n=g.items.filter(attained).length;$('mastered').textContent=`${n}/${g.items.length} متقنة`;$('lesson-progress').style.width=(n/g.items.length*100)+'%';
- if(showSummary)renderSummary();
+ if(showSummary)renderSummary();renderDock();
 }
 let lastReached=false,lastAttemptGoal=90;
+// Delegate every dock action to the original controls, keeping all existing
+// validation, scoring, navigation, and storage paths unchanged.
+function updateDockTime(){
+ const seconds=phase==='recording'?Math.max(0,Math.floor((performance.now()-started)/1000)):0;
+ $('dock-time').textContent=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+}
+function measureDock(){
+ const dock=$('practice-dock');
+ const space=(dock.hidden?0:dock.offsetHeight)+'px';
+ document.body.style.setProperty('--dock-space',space);
+ document.documentElement.style.scrollPaddingBottom=space;
+}
+function renderDock(){
+ const dock=$('practice-dock'),visible=activeTab==='practice';
+ dock.hidden=!visible;
+ document.body.classList.toggle('practice-dock-visible',visible);
+ if(!visible){measureDock();return}
+ const readyRecord=!$('record').disabled;
+ const canLoad=!$('load').disabled;
+ // Past results remain accessible via the original result panel. If the
+ // learner already attained a goal, also offer Next from the quick toolbar.
+ const after=resultShown||!$('next').disabled;
+ const mode=phase==='recording'?'recording':phase!=='idle'?'wait':speechPlaying?'playing':after?'after':'idle';
+ for(const name of ['idle','playing','recording','wait','after'])$('dock-'+name).hidden=name!==mode;
+ $('dock-listen').disabled=$('listen').disabled;
+ $('dock-listen-again').disabled=$('listen').disabled;
+ $('dock-record').hidden=canLoad;
+ $('dock-record').disabled=!readyRecord;
+ $('dock-load').hidden=!canLoad;
+ $('dock-load').disabled=!canLoad;
+ // After a reload, a completed sentence may have its history but no engine
+ // yet. Keep the engine loader accessible without needing to scroll.
+ $('dock-retry').textContent=canLoad?'تحميل المحرك':'↻ إعادة المحاولة';
+ $('dock-retry').disabled=canLoad?false:$('retry').disabled;
+ $('dock-next').disabled=$('next').disabled;
+ $('dock-next').textContent=$('next').textContent.includes('Ergebnis')?'نتيجة الدرس':'التالي';
+ $('dock-stop').disabled=$('stop').disabled;
+ $('dock-stop-sound').disabled=$('listen-stop').disabled;
+ $('dock-wait').textContent=phase==='loading'?'جارٍ تحميل المحرك…':phase==='starting'?'جارٍ فتح الميكروفون…':'جارٍ تحليل النطق…';
+ updateDockTime();
+ const msg=$('status').textContent;
+ const error=phase==='idle'&&/^(تعذر|لم يكتمل|التسجيل يحتاج|النطق الآلي غير متاح)/.test(msg);
+ $('dock-message').hidden=!error;
+ $('dock-message').textContent=error?msg:'';
+ measureDock();
+}
+if(typeof ResizeObserver==='function')new ResizeObserver(measureDock).observe($('practice-dock'));
+window.addEventListener('resize',measureDock);
+for(const [dock,original] of Object.entries({
+ 'dock-listen':'listen','dock-listen-again':'listen','dock-record':'record',
+ 'dock-load':'load','dock-stop-sound':'listen-stop','dock-stop':'stop','dock-next':'next'
+}))$(dock).onclick=()=>$(original).click();
+$('dock-retry').onclick=()=>!$('load').disabled?$('load').click():$('retry').click();
+
 function renderWords(attempt){
  $('words').replaceChildren();$('focus-words').replaceChildren();$('focus').hidden=true;$('feedback').textContent='';
  if(!attempt||!attempt.words.length)return;
@@ -258,7 +328,7 @@ function renderWords(attempt){
  $('focus').hidden=!unique.length;
 }
 function render(){
- animation++;cancelSpeech();silence();clearAudio();statusAt('prompt');const g=group(),idx=g.items.findIndex(x=>x.id===current.id);
+ resultShown=false;animation++;cancelSpeech();silence();clearAudio();statusAt('prompt');const g=group(),idx=g.items.findIndex(x=>x.id===current.id);
  $('level').textContent=current.level;$('position').textContent=`الجملة ${idx+1} من ${g.items.length}`;$('lesson-name').textContent=g.title;
  $('jump-label').textContent='رقم الجملة (من '+g.items.length+')';
  $('jump-number').value=String(idx+1);clearJumpError();
@@ -299,7 +369,7 @@ $('prev').onclick=()=>{const g=group();choose(g.items[g.items.findIndex(x=>x.id=
 $('next').onclick=forward;$('skip').onclick=forward;$('reward-library').onclick=()=>showTab('library');
 $('review').onclick=()=>choose(group().items.find(x=>!attained(x))||group().items[0]);
 $('next-lesson').onclick=()=>{const g=groups(),next=g[g.findIndex(x=>x.key===group().key)+1];if(next)choose(next.items.find(x=>!attained(x))||next.items[0])};
-$('listen').onclick=()=>{if(reference)playReference(profile().repeats);else speak(current.text,profile().repeats)};$('listen-tts').onclick=()=>speak(current.text,profile().repeats);$('listen-stop').onclick=cancelSpeech;
+$('listen').onclick=()=>{scrollPanel('prompt-panel');if(reference)playReference(profile().repeats);else speak(current.text,profile().repeats)};$('listen-tts').onclick=()=>{scrollPanel('prompt-panel');speak(current.text,profile().repeats)};$('listen-stop').onclick=cancelSpeech;
 async function loadEngine(){
  if(engine||phase!=='idle')return;phase='loading';statusAt('prompt');status('جارٍ تحميل المحرك. قد يستغرق التحميل الأول وقتًا.');controls();cancelSpeech();
  try{engine=await createScorer({lang:'de',threads:1,onProgress:({url,loaded,total})=>{const part=url.includes('model.onnx')?'النموذج':'ملف الألمانية';status(`تحميل ${part}: ${(loaded/1048576).toFixed(1)} MB${total>0?' / '+(total/1048576).toFixed(1)+' MB':''}`)}});status('المحرك جاهز. اضغط تسجيل.')}catch(e){status('تعذر تحميل المحرك: '+String(e.message||e))}finally{phase='idle';controls()}
@@ -309,7 +379,7 @@ async function record(){
  if(!engine||phase!=='idle'||!hasTarget(current))return;
  statusAt('prompt');scrollPanel('prompt-panel');
  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){status('التسجيل يحتاج HTTPS ومتصفحًا يدعم الميكروفون.');return}
- phase='starting';animation++;lastReached=false;showSummary=false;$('reward').hidden=true;silence();cancelSpeech();clearAudio();renderWords(null);gauge(null);status('جارٍ فتح الميكروفون…');controls();
+ phase='starting';resultShown=false;animation++;lastReached=false;showSummary=false;$('reward').hidden=true;silence();cancelSpeech();clearAudio();renderWords(null);gauge(null);status('جارٍ فتح الميكروفون…');controls();
  const item=current,who=profile(),goal=goalFor(item);lastAttemptGoal=goal;
  try{
   stream=await navigator.mediaDevices.getUserMedia({audio:true});const localStream=stream;rec=new MediaRecorder(localStream);const localRec=rec,chunks=[];
@@ -380,18 +450,199 @@ function renderLibrary(){
  if(!pending.length){rev.textContent='لا توجد جمل من محاولات سابقة تحتاج إلى مراجعة.';return}
  for(const x of pending.slice(0,30)){const b=document.createElement('button');b.className='lesson';const a=document.createElement('span');a.className='name';a.dir='ltr';a.textContent=x.text;const s=document.createElement('span');s.className='sub';s.textContent=x.level+' · أفضل نتيجة '+best(x)+'%';b.append(a,s);b.onclick=()=>choose(x);rev.append(b)}
 }
+// V1.9 administrator lock. This record is separate from lessons, reference
+// audio, scores and their backup format. The unlock session is memory-only.
+const MANAGER_KEY='deutsch-drill-manager-v1';
+const MANAGER_ROUNDS=250000;
+let managerSession=null,managerMode='closed',managerEpoch=0,managerBusy=false,managerFileBusy=false;
+const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+const bytesFromHex=s=>Uint8Array.from(s.match(/../g)||[],v=>parseInt(v,16));
+const randomHex=n=>hex(crypto.getRandomValues(new Uint8Array(n)));
+const validDigest=x=>x&&typeof x.salt==='string'&&/^[a-f0-9]{32}$/.test(x.salt)&&typeof x.hash==='string'&&/^[a-f0-9]{64}$/.test(x.hash);
+const validAttempts=x=>x&&Number.isInteger(x.fails)&&x.fails>=0&&x.fails<=4&&Number.isSafeInteger(x.until)&&x.until>=0;
+function managerRead(){
+ try{
+  const raw=localStorage.getItem(MANAGER_KEY);
+  if(raw===null)return {kind:'empty',raw};
+  const value=JSON.parse(raw);
+  if(value?.version!==1||!validDigest(value.pin)||!validDigest(value.recovery)||!validAttempts(value.pinAttempts)||!validAttempts(value.recoveryAttempts))return {kind:'blocked'};
+  return {kind:'ready',raw,value};
+ }catch{return {kind:'blocked'}}
+}
+function managerWrite(previous,value){
+ const raw=JSON.stringify(value);
+ if(localStorage.getItem(MANAGER_KEY)!==previous.raw)throw Error('تغيرت بيانات الإدارة في نافذة أخرى. أعد فتحها.');
+ localStorage.setItem(MANAGER_KEY,raw);
+ if(localStorage.getItem(MANAGER_KEY)!==raw)throw Error('تعذر حفظ رمز الإدارة.');
+}
+async function managerHash(secret,salt){
+ const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),'PBKDF2',false,['deriveBits']);
+ const digest=await crypto.subtle.deriveBits({name:'PBKDF2',salt:bytesFromHex(salt),iterations:MANAGER_ROUNDS,hash:'SHA-256'},key,256);
+ return hex(new Uint8Array(digest));
+}
+async function makeDigest(secret){const salt=randomHex(16);return {salt,hash:await managerHash(secret,salt)}}
+function normalizePin(value){return value.trim().replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)-(c.charCodeAt(0)>=0x6f0?0x6f0:0x660)))}
+const normalizeRecovery=s=>s.toLowerCase().replace(/[-\s]/g,'');
+const emptyAttempts=()=>({fails:0,until:0});
+function managerMessage(message){$('manager-message').textContent=message}
+function managerAccess(){
+ if(!managerSession||activeTab!=='settings'||phase!=='idle'||document.hidden)return false;
+ const record=managerRead();
+ return record.kind==='ready'&&record.value.pin.hash===managerSession.pin&&record.value.recovery.hash===managerSession.recovery;
+}
+function managerClearSecrets(){
+ for(const id of ['manager-pin','manager-new-pin','manager-confirm-pin','manager-recovery'])$(id).value='';
+ $('manager-recovery-output').textContent='';
+}
+function managerResetFiles(){
+ for(const id of ['import-pack','restore'])$(id).value='';
+}
+function managerFileButtons(){
+ const locked=!managerAccess()||managerFileBusy;
+ for(const id of ['import-pack','restore'])$(id).disabled=locked;
+ $('import-confirm').disabled=locked||!$('import-pack').files?.length;
+ $('restore-confirm').disabled=locked||!$('restore').files?.length;
+}
+function renderManager(){
+ const record=managerRead(),allowed=managerAccess(),available=record.kind!=='blocked'&&!!globalThis.crypto?.subtle&&!!globalThis.crypto?.getRandomValues;
+ $('manager-state').textContent=allowed?'🔓 وضع المدير':'🔒 وضع الأطفال';
+ $('manager-state').classList.toggle('good',allowed);
+ $('manager-help').textContent=allowed?'الإدارة مفتوحة في هذه الجلسة. تُقفل تلقائيًا عند مغادرة الإعدادات.':record.kind==='empty'?'في أول استخدام، اختر رمز المدير قبل تسليم التطبيق للأطفال.':'الإجراءات الحساسة محمية. التدريب والمكتبة متاحان للجميع.';
+ $('manager-tools').hidden=!allowed;$('manager-tools').inert=!allowed;
+ $('manager-actions').hidden=!allowed;
+ $('manager-open').hidden=allowed||managerMode!=='closed';
+ $('manager-open').disabled=!available||managerBusy;
+ $('manager-open').textContent=record.kind==='empty'?'تهيئة رمز المدير':'دخول المدير';
+ $('manager-unlock-form').hidden=managerMode!=='unlock'||allowed;
+ $('manager-new-form').hidden=!['setup','recover','change'].includes(managerMode);
+ $('manager-recovery-label').hidden=managerMode!=='recover';
+ $('manager-recovery').required=managerMode==='recover';
+ $('manager-new-title').textContent=managerMode==='recover'?'استرداد الوصول وتغيير الرمز':managerMode==='change'?'تغيير رمز المدير':'اختيار رمز المدير';
+ $('manager-recovery-panel').hidden=!allowed||managerMode!=='show-recovery';
+ $('manager-change').disabled=managerBusy||managerMode!=='closed';
+ $('manager-unlock').disabled=managerBusy;$('manager-save-pin').disabled=managerBusy;$('manager-recover').disabled=managerBusy;
+ // Hide AND disable the privileged controls. Runtime action guards independently
+ // verify the in-memory session, even if a DOM event is dispatched manually.
+ for(const id of ['new-profile','add-profile','goal','adaptive','sound','custom-text','custom-ipa','custom-ar','custom-level','custom-add','export-pack','export-pending','backup'])$(id).disabled=!allowed;
+ managerFileButtons();
+ if(!available&&!managerBusy)managerMessage('حماية الإدارة غير متاحة أو تعذر قراءة رمزها. بقي التدريب والبيانات كما هي؛ لا تمسح بيانات التطبيق.');
+}
+function lockManager(clearFiles=false){
+ managerEpoch++;managerBusy=false;managerSession=null;managerMode='closed';
+ managerClearSecrets();if(clearFiles&&!managerFileBusy)managerResetFiles();managerMessage('');
+ renderManager();
+}
+function requireManager(){
+ if(managerAccess())return true;
+ lockManager(false);managerMessage('أدخل رمز المدير أولًا لإتمام هذا الإجراء.');
+ return false;
+}
+function openManagerForm(mode){
+ if(activeTab!=='settings'||phase!=='idle'||document.hidden||managerBusy)return;
+ const record=managerRead();
+ if(mode==='change'&&!managerAccess()||mode==='recover'&&record.kind!=='ready'||mode==='unlock'&&record.kind!=='ready'||mode==='setup'&&record.kind!=='empty')return;
+ managerClearSecrets();managerMessage('');managerMode=mode;renderManager();
+ $(mode==='unlock'?'manager-pin':mode==='recover'?'manager-recovery':'manager-new-pin').focus();
+}
+function sessionAlive(token){return token===managerEpoch&&activeTab==='settings'&&!document.hidden&&phase==='idle'}
+function managerWait(attempts){
+ const remaining=Math.ceil((attempts.until-Date.now())/1000);
+ return remaining>0?'محاولات خاطئة متعددة. حاول بعد '+remaining+' ثانية.':'';
+}
+function failedAttempts(attempts){
+ const fails=attempts.fails+1;
+ return fails>=5?{fails:0,until:Date.now()+60000}:{fails,until:0};
+}
+async function verifyManagerSecret(record,kind,secret,token){
+ const field=kind==='pin'?'pinAttempts':'recoveryAttempts',wait=managerWait(record.value[field]);
+ if(wait)throw Error(wait);
+ const digest=await managerHash(secret,record.value[kind].salt);
+ if(!sessionAlive(token))return false;
+ if(digest!==record.value[kind].hash){
+  const next={...record.value,[field]:failedAttempts(record.value[field])};managerWrite(record,next);
+  throw Error(managerWait(next[field])||(kind==='pin'?'رمز المدير غير صحيح.':'رمز الاسترداد غير صحيح.'));
+ }
+ return true;
+}
+function managerEnter(value){
+ managerSession={pin:value.pin.hash,recovery:value.recovery.hash};managerMode='closed';
+ managerClearSecrets();managerMessage('');renderSettings();renderManager();
+}
+$('manager-open').onclick=()=>openManagerForm(managerRead().kind==='empty'?'setup':'unlock');
+$('manager-lock').onclick=()=>lockManager(true);
+$('manager-cancel-unlock').onclick=()=>lockManager(false);
+$('manager-cancel-new').onclick=()=>{if(managerAccess()){managerEpoch++;managerBusy=false;managerMode='closed';managerClearSecrets();managerMessage('');renderManager()}else lockManager(false)};
+$('manager-recover').onclick=()=>openManagerForm('recover');
+$('manager-change').onclick=()=>openManagerForm('change');
+$('manager-recovery-done').onclick=()=>{if(!managerAccess())return;managerClearSecrets();managerMode='closed';renderManager()};
+$('manager-unlock-form').onsubmit=async event=>{
+ event.preventDefault();if(managerBusy||managerMode!=='unlock'||activeTab!=='settings'||document.hidden)return;
+ const pin=normalizePin($('manager-pin').value);$('manager-pin').value='';
+ if(!/^\d{6}$/.test(pin)){managerMessage('أدخل ستة أرقام.');return}
+ const record=managerRead();if(record.kind!=='ready'){lockManager(false);return}
+ const token=managerEpoch;managerBusy=true;managerMessage('جارٍ التحقق…');renderManager();
+ try{
+  if(!await verifyManagerSecret(record,'pin',pin,token)||!sessionAlive(token))return;
+  const next={...record.value,pinAttempts:emptyAttempts()};managerWrite(record,next);managerEnter(next);
+ }catch(e){if(sessionAlive(token))managerMessage(String(e.message||e))}
+ finally{if(token===managerEpoch){managerBusy=false;renderManager()}}
+};
+$('manager-new-form').onsubmit=async event=>{
+ event.preventDefault();const mode=managerMode;
+ if(managerBusy||!['setup','recover','change'].includes(mode)||activeTab!=='settings'||document.hidden)return;
+ const pin=normalizePin($('manager-new-pin').value),confirmPin=normalizePin($('manager-confirm-pin').value),recovery=normalizeRecovery($('manager-recovery').value);
+ if(!/^\d{6}$/.test(pin)||pin!==confirmPin){managerMessage('أدخل رمزًا من ستة أرقام متطابقة في الحقلين.');return}
+ const record=managerRead();
+ if(mode==='setup'&&record.kind!=='empty'||mode==='recover'&&record.kind!=='ready'||mode==='change'&&!managerAccess()){lockManager(false);return}
+ if(mode==='recover'&&!/^[a-f0-9]{24}$/.test(recovery)){managerMessage('أدخل رمز الاسترداد كاملًا.');return}
+ const token=managerEpoch;managerBusy=true;managerClearSecrets();managerMessage('جارٍ حفظ الحماية…');renderManager();
+ try{
+  if(mode==='recover'&&!await verifyManagerSecret(record,'recovery',recovery,token))return;
+  if(!sessionAlive(token))return;
+  const code=randomHex(12),[pinDigest,recoveryDigest]=await Promise.all([makeDigest(pin),makeDigest(code)]);
+  if(!sessionAlive(token)||mode==='change'&&!managerAccess())return;
+  const next={version:1,pin:pinDigest,recovery:recoveryDigest,pinAttempts:emptyAttempts(),recoveryAttempts:emptyAttempts()};
+  managerWrite(record,next);managerEnter(next);managerMode='show-recovery';
+  $('manager-recovery-output').textContent=code.toUpperCase().match(/.{4}/g).join('-');renderManager();
+ }catch(e){if(sessionAlive(token))managerMessage(String(e.message||e))}
+ finally{if(token===managerEpoch){managerBusy=false;renderManager()}}
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)lockManager(false)});
+window.addEventListener('pagehide',()=>lockManager(false));
+window.addEventListener('pageshow',event=>{if(event.persisted)lockManager(false)});
+window.addEventListener('storage',event=>{if(event.key===MANAGER_KEY||event.key===null)lockManager(false)});
+// File selection alone performs no import. A file chooser may temporarily
+// background Android; the pending file is retained, but requires fresh PIN
+// unlock and a separate explicit confirmation if management was relocked.
+for(const id of ['import-pack','restore'])$(id).onchange=managerFileButtons;
+
 for(const t of ['practice','library','settings'])$('tab-'+t).onclick=()=>showTab(t);
 $('profile').onchange=()=>{if(phase!=='idle')return;state.active=$('profile').value;current=all().find(x=>x.id===profile().position)||builtins[0];libraryLevel=current.level;showSummary=false;save();render();showTab(activeTab)};
-$('add-profile').onclick=async()=>{const name=str($('new-profile').value,40);if(!name){settingsStatus('اكتب الاسم أولًا.');return}if(state.profiles.some(p=>p.name.toLowerCase()===name.toLowerCase())){settingsStatus('هذا الاسم موجود.');return}const p=fresh(uuid(),name);state.profiles.push(p);state.active=p.id;current=builtins[0];libraryLevel=current.level;showSummary=false;$('new-profile').value='';const saving=save();render();const saved=await saving;storageStatus();settingsStatus(saved?'تمت إضافة المتدرب.':'أضيف في الجلسة الحالية فقط: تعذر الحفظ.')};
-async function updateSettings(){const p=profile();p.goal=clamp(Math.round(Number($('goal').value)||90),50,100);p.adaptive=$('adaptive').checked;p.sound=$('sound').checked;p.speed=Number($('speed').value);p.repeats=Number($('repeats').value);lastReached=false;lastAttemptGoal=goalFor();if(!p.sound)silence();const saving=save();renderSettings();controls();const saved=await saving;if(!saved)settingsStatus('تعذر حفظ الإعدادات.')}
+$('add-profile').onclick=async()=>{if(!requireManager())return;const name=str($('new-profile').value,40);if(!name){settingsStatus('اكتب الاسم أولًا.');return}if(state.profiles.some(p=>p.name.toLowerCase()===name.toLowerCase())){settingsStatus('هذا الاسم موجود.');return}const p=fresh(uuid(),name);state.profiles.push(p);state.active=p.id;current=builtins[0];libraryLevel=current.level;showSummary=false;$('new-profile').value='';const saving=save();render();const saved=await saving;storageStatus();settingsStatus(saved?'تمت إضافة المتدرب.':'أضيف في الجلسة الحالية فقط: تعذر الحفظ.')};
+// Children may change playback preferences only; never read protected input
+// values while saving speed/repetition or use those controls to change goals.
+async function updateSettings(event){
+ const id=event?.currentTarget?.id,p=profile();
+ if(phase!=='idle'){renderSettings();return}
+ if(['goal','adaptive','sound'].includes(id)){
+  if(!requireManager()){renderSettings();return}
+  p.goal=clamp(Math.round(Number($('goal').value)||90),50,100);p.adaptive=$('adaptive').checked;p.sound=$('sound').checked;
+ }else if(id==='speed'){
+  const speed=Number($('speed').value);if([.75,1,1.15].includes(speed))p.speed=speed;
+ }else if(id==='repeats'){
+  const repeats=Number($('repeats').value);if([1,2,3,5].includes(repeats))p.repeats=repeats;
+ }else return;
+ lastReached=false;lastAttemptGoal=goalFor();if(!p.sound)silence();
+ const saving=save();renderSettings();controls();const saved=await saving;if(!saved)settingsStatus('تعذر حفظ الإعدادات.');
+}
 for(const id of ['goal','adaptive','sound','speed','repeats'])$(id).onchange=updateSettings;
-$('custom-add').onclick=async()=>{const text=str($('custom-text').value,500),level=$('custom-level').value;if(!text){settingsStatus('اكتب الجملة بالألمانية أولًا.');return}if(all().some(x=>x.level===level&&x.text===text)){settingsStatus('هذه الجملة موجودة في هذا المستوى.');return}const x={id:uuid(),level,lesson:'custom-'+level.replace('.',''),title:'جملي الخاصة – Meine Sätze',text,ipa:str($('custom-ipa').value),ar:str($('custom-ar').value)};state.extra.push(x);const saving=save();for(const id of ['custom-text','custom-ipa','custom-ar'])$(id).value='';const saved=await saving;storageStatus();settingsStatus(saved?'تم الحفظ في المكتبة · جملي الخاصة.':'أضيفت مؤقتًا؛ تعذر الحفظ.')};
+$('custom-add').onclick=async()=>{if(!requireManager())return;const text=str($('custom-text').value,500),level=$('custom-level').value;if(!text){settingsStatus('اكتب الجملة بالألمانية أولًا.');return}if(all().some(x=>x.level===level&&x.text===text)){settingsStatus('هذه الجملة موجودة في هذا المستوى.');return}const x={id:uuid(),level,lesson:'custom-'+level.replace('.',''),title:'جملي الخاصة – Meine Sätze',text,ipa:str($('custom-ipa').value),ar:str($('custom-ar').value)};state.extra.push(x);const saving=save();for(const id of ['custom-text','custom-ipa','custom-ar'])$(id).value='';const saved=await saving;storageStatus();settingsStatus(saved?'تم الحفظ في المكتبة · جملي الخاصة.':'أضيفت مؤقتًا؛ تعذر الحفظ.')};
 function download(name,data,compact=false){const blob=new Blob([JSON.stringify(data,null,compact?0:2)],{type:'application/json'}),url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-$('export-pack').onclick=()=>download('Deutsch-Drill-Lessons.json',{format:'deutsch-drill-pack-v1',lessons:all()});
-$('export-pending').onclick=()=>download('Deutsch-Drill-Pending.json',{format:'deutsch-drill-pack-v1',lessons:all().filter(x=>!hasTarget(x))});
-$('backup').onclick=()=>download('Deutsch-Drill-Backup.json',{format:'deutsch-drill-backup-v1',state},true);
+$('export-pack').onclick=()=>{if(!requireManager())return;download('Deutsch-Drill-Lessons.json',{format:'deutsch-drill-pack-v1',lessons:all()})};
+$('export-pending').onclick=()=>{if(!requireManager())return;download('Deutsch-Drill-Pending.json',{format:'deutsch-drill-pack-v1',lessons:all().filter(x=>!hasTarget(x))})};
+$('backup').onclick=()=>{if(!requireManager())return;download('Deutsch-Drill-Backup.json',{format:'deutsch-drill-backup-v1',state},true)};
 async function fileJSON(input,limitMB=20){const f=input.files?.[0];if(!f)throw Error('لم يتم اختيار ملف.');if(f.size>limitMB*1024*1024)throw Error('حجم الملف أكبر من '+limitMB+' ميغابايت.');return JSON.parse(await f.text())}
-$('import-pack').onchange=async()=>{const input=$('import-pack');if(phase!=='idle')return;input.disabled=true;$('app-content').inert=true;try{
+$('import-confirm').onclick=async()=>{const input=$('import-pack');if(!requireManager()||managerFileBusy||!input.files?.length)return;managerFileBusy=true;managerFileButtons();$('app-content').inert=true;try{
  settingsStatus('جارٍ استيراد الدروس وحفظها…');
  const pack=await fileJSON(input),raw=Array.isArray(pack)?pack:pack?.format==='deutsch-drill-pack-v1'?pack.lessons:null;
  if(!Array.isArray(raw)||!raw.length||raw.length>5000)throw Error('ملف دروس غير صالح.');
@@ -405,19 +656,22 @@ $('import-pack').onchange=async()=>{const input=$('import-pack');if(phase!=='idl
   if(index>=0){const prev=extra[index];if(prev.text===x.text){if(hasTarget(x)){extra[index]={...prev,target:x.target,ipa:x.ipa||prev.ipa,ar:x.ar||prev.ar};updated++}else if(!audio)ignored++;if(audio)clips.push(audio)}else ignored++;continue}
   extra.push(x);if(audio)clips.push(audio);added++;
  }
+ if(!requireManager())throw Error('قُفلت الإدارة قبل بدء الحفظ. أعد فتحها واستيراد الملف.');
  await storeReferences(clips);
  if(!await save({...state,extra}))throw Error('تعذر حفظ الدروس؛ تحقق من المساحة المتاحة.');state.extra=extra;storageStatus();
  settingsStatus(`أضيفت ${added} جملة · جُهّزت ${updated} جملة · تم تجاهل ${ignored} مكررة أو متعارضة.`+(clips.length?` حُفظ ${clips.length} مقطع صوت بشري على الجهاز.`:''));if(current.id){current=all().find(x=>x.id===current.id)||current;render()}
- }catch(e){settingsStatus('تعذر الاستيراد: '+String(e.message||e))}finally{input.value='';input.disabled=false;$('app-content').inert=false}};
-$('restore').onchange=async()=>{const input=$('restore');if(phase!=='idle')return;input.disabled=true;$('app-content').inert=true;try{
+ }catch(e){settingsStatus('تعذر الاستيراد: '+String(e.message||e))}finally{input.value='';managerFileBusy=false;$('app-content').inert=false;managerFileButtons()}};
+$('restore-confirm').onclick=async()=>{const input=$('restore');if(!requireManager()||managerFileBusy||!input.files?.length)return;managerFileBusy=true;managerFileButtons();$('app-content').inert=true;try{
  const pack=await fileJSON(input,100),restored=pack?.format==='deutsch-drill-backup-v1'?cleanState(pack.state):null;
  if(!restored||restored.extra.length!==pack.state.extra.length||restored.profiles.length!==pack.state.profiles.length)throw Error('نسخة احتياطية غير صالحة.');
+ if(!requireManager())throw Error('قُفلت الإدارة قبل الاستعادة.');
  if(!confirm('ستستبدل هذه النسخة النتائج والدروس الخاصة الحالية. هل تريد المتابعة؟'))return;
+ if(!requireManager())throw Error('قُفلت الإدارة قبل الاستعادة.');
  if(!await save(restored))throw Error('تعذر حفظ النسخة المستعادة؛ بقيت البيانات الحالية كما هي.');
  state=restored;current=all().find(x=>x.id===profile().position)||builtins[0];libraryLevel=current.level;showSummary=false;render();storageStatus();settingsStatus('تمت استعادة النسخة الاحتياطية.');
- }catch(e){settingsStatus('تعذر الاستعادة: '+String(e.message||e))}finally{input.value='';input.disabled=false;$('app-content').inert=false}};
-render();storageStatus();
-$('app-content').hidden=false;$('boot-status').hidden=true;
+ }catch(e){settingsStatus('تعذر الاستعادة: '+String(e.message||e))}finally{input.value='';managerFileBusy=false;$('app-content').inert=false;managerFileButtons()}};
+render();storageStatus();renderManager();
+$('app-content').hidden=false;$('boot-status').hidden=true;renderDock();
 
 // Installation and app-shell caching are separate from recording/scoring and local data.
 let installPrompt=null;
@@ -431,6 +685,7 @@ function updateInstall(){
 window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;updateInstall()});
 window.addEventListener('appinstalled',()=>{installPrompt=null;$('install-app').disabled=true;$('install-app').textContent='✓ تم التثبيت';$('install-status').textContent='افتح Deutsch Drill من أيقونته على الشاشة الرئيسية.'});
 $('install-app').onclick=async()=>{
+ if(!requireManager())return;
  if(standalone())return;
  if(!installPrompt){updateInstall();return}
  const prompt=installPrompt;installPrompt=null;
