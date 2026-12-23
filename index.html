@@ -52,6 +52,9 @@ body.practice-dock-visible #inline-listen,body.practice-dock-visible #inline-rec
 #dock-wait{min-height:44px;display:flex;align-items:center;justify-content:center;gap:8px;color:#ffd98b;text-align:center;font-size:15px}
 #dock-message{color:#ffd98b;text-align:center;font-size:13px;margin:0 0 6px;overflow-wrap:anywhere}
 #dock-after>button{font-size:14px}
+#dock-advance{margin-bottom:7px;padding:7px 10px;background:#1a3e39;border:1px solid #396f51;border-radius:10px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+#dock-advance-text{color:#bbf7d0;font-size:14px;font-variant-numeric:tabular-nums}
+#dock-stay{flex:0 0 auto;min-height:44px;background:#253a54;font-weight:650}
 @media(max-width:350px){#practice-dock{padding-inline:9px}.dock-row{gap:5px}.dock-row>button{font-size:14px}#dock-after>button{font-size:13px}.dock-recording{gap:5px;font-size:13px}}
 @media(min-width:650px){#practice-dock{padding-inline:24px;border-inline:1px solid #405672;border-radius:14px 14px 0 0}}
 /* Management is a separate, locked settings surface. Hidden forms cannot
@@ -69,7 +72,7 @@ body.practice-dock-visible #inline-listen,body.practice-dock-visible #inline-rec
 <p id="boot-status" class="notice" role="status">جارٍ فتح بيانات التطبيق والتحقق منها…</p>
 <p id="storage-error" class="notice" role="alert" hidden></p>
 <div id="app-content" hidden>
-<header><div><div class="brand" dir="ltr">DEUTSCH DRILL</div><h1>Ramadan <span class="version">V1.12</span></h1></div><div class="profile"><select id="profile" aria-label="المتدرب"></select></div></header>
+<header><div><div class="brand" dir="ltr">DEUTSCH DRILL</div><h1>Ramadan <span class="version">V1.13</span></h1></div><div class="profile"><select id="profile" aria-label="المتدرب"></select></div></header>
 <nav aria-label="التنقل"><button class="active" id="tab-practice">التدريب</button><button id="tab-library">المكتبة</button><button id="tab-settings">الإعدادات</button></nav>
 <section id="practice">
 <div class="panel">
@@ -112,6 +115,7 @@ body.practice-dock-visible #inline-listen,body.practice-dock-visible #inline-rec
 </div>
 <div id="practice-dock" role="group" aria-label="التحكم السريع في التدريب" hidden>
 <p id="dock-message" role="status" hidden></p>
+<div id="dock-advance" hidden><span id="dock-advance-text" role="status" aria-live="polite"></span><button id="dock-stay" type="button">ابق هنا</button></div>
 <div id="dock-idle" class="dock-row" hidden>
 <button id="dock-listen" type="button" class="primary">🔊 استمع</button>
 <button id="dock-record" type="button" class="record">🎙 تسجيل</button>
@@ -172,7 +176,11 @@ body.practice-dock-visible #inline-listen,body.practice-dock-visible #inline-rec
 <div id="manager-tools" hidden inert>
 <div class="panel stack"><h2>حزمة تأسيس العائلة</h2><p id="engine-import-wait" class="notice" hidden>انتظر انتهاء تجهيز المحرك قبل استيراد الملفات أو تصديرها.</p><p class="muted">انقل الدروس والأهداف الفونيمية والمقاطع البشرية الموجودة على هذا الهاتف دون ملفات المتدربين أو نتائجهم أو رمز الإدارة.</p><button id="family-export">إنشاء حزمة تأسيس للبنات</button><p id="family-status" class="muted" role="status"></p></div><div class="panel stack"><h2>تثبيت Deutsch Drill</h2><div class="row tight" style="align-items:center"><img id="install-icon" alt="" width="52" height="52" style="flex:0 0 52px;border-radius:12px" hidden><div style="flex:1"><strong>Deutsch Drill – Ramadan</strong><p id="install-status" class="muted" role="status">يمكنك تثبيت التطبيق على الشاشة الرئيسية.</p></div></div><button id="install-app" class="primary">تثبيت التطبيق على الهاتف</button><p id="offline-status" class="muted">تحتاج الجلسة الأولى إلى الإنترنت لتحميل الواجهة ومحرك النطق.</p></div>
 <div class="panel stack"><h2>المتدربون</h2><label>اسم متدرب جديد<input id="new-profile" maxlength="40" placeholder="الاسم"></label><button id="add-profile">إضافة متدرب</button><p class="muted">تحفظ الأسماء والنتائج على هذا الجهاز، ولا ترسل التسجيلات.</p></div>
-<div class="panel stack"><h2>إعدادات التدريب</h2><label>الهدف النهائي (%) <input id="goal" type="number" min="50" max="100" step="1" value="90"></label><label class="check"><input id="adaptive" type="checkbox"> أهداف مرحلية حسب أفضل محاولة سابقة</label><label class="check"><input id="sound" type="checkbox" checked> المؤثرات الصوتية</label><p class="muted">الأهداف المرحلية تساعد على التدرج، لكن إتقان الدرس يبقى مرتبطًا بالهدف النهائي.</p></div>
+<div class="panel stack"><h2>إعدادات التدريب</h2><label>الهدف النهائي (%) <input id="goal" type="number" min="50" max="100" step="1" value="90"></label><label class="check"><input id="adaptive" type="checkbox"> أهداف مرحلية حسب أفضل محاولة سابقة</label><label class="check"><input id="sound" type="checkbox" checked> المؤثرات الصوتية</label><p class="muted">الأهداف المرحلية تساعد على التدرج، لكن إتقان الدرس يبقى مرتبطًا بالهدف النهائي.</p>
+<h3>الانتقال التلقائي</h3>
+<label class="check"><input id="auto-advance" type="checkbox"> الانتقال تلقائيًا بعد تقييم ناجح</label>
+<div class="row"><label>درجة الانتقال (%)<input id="auto-advance-score" type="number" inputmode="numeric" min="50" max="100" step="1" value="90"></label><label>مدة الانتظار (ثوانٍ)<input id="auto-advance-seconds" type="number" inputmode="numeric" min="1" max="60" step="1" value="5"></label></div>
+<p class="muted">يبدأ العد بعد عرض النتيجة وحفظها. اضغط «ابق هنا» لإلغائه لهذه المحاولة. درجة الانتقال مستقلة عن هدف الإتقان؛ الجمل التي لم تبلغ هدف الإتقان تبقى للمراجعة.</p></div>
 <div class="panel stack"><h2>استيراد الدروس وحفظ نسخة</h2><p id="storage-status" class="muted" role="status"></p><label>اختر ملف درس JSON أو حزمة العائلة<input id="import-pack" type="file" accept=".json,.ddfamily,application/json,application/octet-stream"></label><button type="button" id="import-confirm" class="primary" disabled>استيراد الملف المحدد</button><p class="muted">تُحفظ المقاطع الصوتية البشرية المستوردة على هذا الجهاز فقط. احتفظ بملف الدرس الصوتي الأصلي لاستعادتها؛ النسخة الاحتياطية للنتائج لا تشمل المقاطع.</p><button id="export-pack">تصدير الدروس والأهداف الجاهزة</button><button id="export-pending">تصدير الجمل التي تحتاج تجهيزًا</button><details><summary>النسخ الاحتياطي للمتدربين والنتائج</summary><div class="stack" style="margin-top:10px"><button id="backup">تصدير النسخة الاحتياطية</button><label>استعادة نسخة احتياطية<input id="restore" type="file" accept=".json,application/json"></label><button type="button" id="restore-confirm" class="primary" disabled>استعادة الملف المحدد</button></div></details><p id="settings-status" role="status" class="muted"></p></div>
 </div>
 </section>
