@@ -997,10 +997,53 @@ $('export-pack').onclick=()=>{if(!requireManager()||engineLoading||managerFileBu
 $('export-pending').onclick=()=>{if(!requireManager()||engineLoading||managerFileBusy)return;download('Deutsch-Drill-Pending.json',{format:'deutsch-drill-pack-v1',lessons:all().filter(x=>!hasTarget(x))})};
 $('backup').onclick=()=>{if(!requireManager()||engineLoading||managerFileBusy)return;download('Deutsch-Drill-Backup.json',{format:'deutsch-drill-backup-v1',state},true)};
 async function fileJSON(input,limitMB=20){const f=input.files?.[0];if(!f)throw Error('لم يتم اختيار ملف.');if(f.size>limitMB*1024*1024)throw Error('حجم الملف أكبر من '+limitMB+' ميغابايت.');return JSON.parse(await f.text())}
+// Explicit, administrator-confirmed corrections. No new card, no change to
+// IDs, lesson membership, profiles, attempts, or catalog order.
+function prepareCardCorrections(pack,catalog){
+ const raw=pack?.corrections;
+ if(!Array.isArray(raw)||!raw.length||raw.length>30)throw Error('ملف تصحيح غير صالح (من 1 إلى 30 بطاقة).');
+ const extra=catalog.slice(),clips=[],changes=[],ids=new Set();
+ for(const entry of raw){
+  const item=cleanItem(entry?.replacement),expected=entry?.expectedText;
+  if(!item||!hasTarget(item)||!targetCompatible(item)||typeof expected!=='string'||!expected.trim()||expected.length>500||expected===item.text||ids.has(item.id))throw Error('بيانات تصحيح غير صالحة أو مكررة.');
+  ids.add(item.id);
+  const index=extra.findIndex(x=>x.id===item.id),prev=extra[index];
+  if(!prev||prev.level!==item.level||prev.lesson!==item.lesson||(prev.text!==expected&&prev.text!==item.text))throw Error('لم تتطابق البطاقة الأصلية: '+item.id+'؛ لم يُغيّر شيء.');
+  const clip=decodeReference(entry.replacement,item);
+  if(!clip)throw Error('يلزم المقطع الصوتي المصحح لكل بطاقة.');
+  extra[index]={...prev,text:item.text,ipa:item.ipa,ar:item.ar,target:item.target};
+  clips.push(clip);changes.push({previous:expected,next:item.text});
+ }
+ return {extra,clips,changes};
+}
+async function applyCardCorrections(pack){
+ const previous=state.extra,{extra,clips,changes}=prepareCardCorrections(pack,previous);
+ if(!requireManager())throw Error('أعد فتح الإدارة قبل التصحيح.');
+ const detail=changes.slice(0,6).map(c=>c.previous+' ← '+c.next).join('\n');
+ if(!confirm('تصحيح '+changes.length+' بطاقة في مكانها؟\n'+detail+(changes.length>6?'\n… وبقية البطاقات المحددة.':'')+'\nستبقى أرقام البطاقات والمحاولات السابقة محفوظة. قد تعكس الدرجات القديمة النص السابق.')){settingsStatus('أُلغي التصحيح؛ لم تتغير البيانات.');return}
+ if(!requireManager())throw Error('قُفلت الإدارة قبل بدء التصحيح.');
+ // The catalog is committed first; an audio transaction is all-or-nothing.
+ // On failure try to restore the earlier catalog, leaving its old audio intact.
+ // Reimport of the same correction is safe if a device interrupted the update.
+ if(!await save({...state,extra},'catalog'))throw Error('تعذر حفظ التصحيح؛ بقيت البطاقات كما هي.');
+ state.extra=extra;
+ try{
+  await storeReferences(clips);
+ }catch(e){
+  const restored=await save({...state,extra:previous},'catalog');
+  if(restored)state.extra=previous;
+  throw Error(restored?'تعذر حفظ الصوت؛ استُعيد النص السابق.':'تعذر إكمال حفظ الصوت. أعد استيراد ملف التصحيح نفسه. لم تُحذف المحاولات.');
+ }finally{
+  current=all().find(x=>x.id===current.id)||current;storageStatus();render();
+ }
+ settingsStatus('تم تصحيح '+changes.length+' بطاقة في مكانها وحفظ '+clips.length+' تسجيلًا. بقيت الأرقام والمحاولات السابقة محفوظة.');
+}
 $('import-confirm').onclick=async()=>{const input=$('import-pack');if(!requireManager()||managerFileBusy||engineLoading||!input.files?.length)return;managerFileBusy=true;releaseEngineForFiles();managerFileButtons();$('app-content').inert=true;try{
  settingsStatus('جارٍ استيراد الدروس وحفظها…');
  if(String(input.files[0].name||'').toLowerCase().endsWith('.ddfamily')||await input.files[0].slice?.(0,8)?.text?.()===FAMILY_MAGIC){await importFamily(input.files[0]);return}
- const pack=await fileJSON(input),raw=Array.isArray(pack)?pack:pack?.format==='deutsch-drill-pack-v1'?pack.lessons:null;
+ const pack=await fileJSON(input);
+ if(pack?.format==='deutsch-drill-correction-v1'){await applyCardCorrections(pack);return}
+ const raw=Array.isArray(pack)?pack:pack?.format==='deutsch-drill-pack-v1'?pack.lessons:null;
  if(!Array.isArray(raw)||!raw.length||raw.length>5000)throw Error('ملف دروس غير صالح.');
  const entries=raw.map(cleanItem);if(entries.some(x=>!x))throw Error('يوجد درس غير صالح. لم يتم تغيير المكتبة.');
  const audios=raw.map((x,i)=>decodeReference(x,entries[i]));
