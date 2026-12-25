@@ -1,6 +1,179 @@
 import builtins from './targets.json';
 import {createScorer,to16k} from 'pronunciada';
 
+/*
+ * German natural variants, supplemental to Pronunciada 1.4.
+ * Sources: Duden, Das Aussprachewörterbuch, 7th ed., p. 75 (weak forms);
+ * Pronunciada 1.4 German front end and ZIPA token conventions.
+ * New variants are added only to compatible, known targets. Existing
+ * targets/priors/stress and stored data are never changed. No second scoring
+ * run, no score bonuses, and no new whole-word alternatives.
+ */
+const DE_COMMON=Math.log(.5),DE_MEDIUM=Math.log(.25);
+const DE_MAX_ALTS=8;
+const DE_RHOTICS=['ʀ','ʁ','r','ɾ'];
+const DE_VOWEL=/^[aeiouyæøœɐɑɒɔɘəɛɜɞɤɨɪɯɵɶʉʊʌʏ]/u;
+// Exact input phone sequence, followed by extra [index, realization, prior] entries.
+// Phones here use ZIPA spelling (IPA's non-syllabic diacritic is not a token).
+const DE_WEAK_RULES=new Map([
+ ['der', [['d','eːɐ'],[[1,'eɐ',DE_MEDIUM],[1,'ɛɐ',DE_MEDIUM],[1,'ɐ',DE_MEDIUM],[1,'ə',DE_MEDIUM]]]],
+ ['er', [['eːɐ'],[[0,'eɐ',DE_MEDIUM],[0,'ɛɐ',DE_MEDIUM],[0,'ɐ',DE_MEDIUM]]]],
+ ['mir', [['m','iːɐ'],[[1,'iɐ',DE_MEDIUM],[1,'ɪɐ',DE_MEDIUM],[1,'ɐ',DE_MEDIUM]]]],
+ ['dir', [['d','iːɐ'],[[1,'iɐ',DE_MEDIUM],[1,'ɪɐ',DE_MEDIUM],[1,'ɐ',DE_MEDIUM]]]],
+ ['wir', [['v','iːɐ'],[[1,'iɐ',DE_MEDIUM],[1,'ɪɐ',DE_MEDIUM],[1,'ɐ',DE_MEDIUM]]]],
+ ['ihr', [['iːɐ'],[[0,'iɐ',DE_MEDIUM],[0,'ɪɐ',DE_MEDIUM],[0,'ɐ',DE_MEDIUM]]]],
+ ['vor', [['f','oːɐ'],[[1,'oɐ',DE_MEDIUM],[1,'ɔɐ',DE_MEDIUM],[1,'ɔ',DE_MEDIUM]]]],
+ ['für', [['f','yːɐ'],[[1,'yɐ',DE_MEDIUM],[1,'ʏɐ',DE_MEDIUM],[1,'ʏ',DE_MEDIUM]]]],
+ ['du', [['d','uː'],[[1,'u',DE_COMMON],[1,'ʊ',DE_COMMON],[1,'ə',DE_MEDIUM]]]],
+ ['zu', [['ts','uː'],[[1,'u',DE_COMMON],[1,'ʊ',DE_COMMON],[1,'ə',DE_MEDIUM]]]],
+ ['sie', [['z','iː'],[[1,'i',DE_COMMON],[1,'ɪ',DE_COMMON],[1,'ə',DE_MEDIUM]]]],
+ ['die', [['d','iː'],[[1,'i',DE_COMMON],[1,'ɪ',DE_COMMON]]]],
+ ['das', [['d','a','s'],[[1,'ə',DE_COMMON]]]],
+ ['des', [['d','eː','s'],[[1,'ə',DE_COMMON]]]],
+ ['dem', [['d','eː','m'],[[1,'e',DE_COMMON],[1,'ə',DE_COMMON]]]],
+ ['den', [['d','ə','n'],[[1,'e',DE_COMMON]]]],
+ ['ein', [['ai','n'],[[0,'ə',DE_COMMON]]]],
+ ['es', [['eː','s'],[[0,'ə',DE_COMMON]]]],
+ ['ihm', [['iː','m'],[[0,'i',DE_COMMON],[0,'ɪ',DE_COMMON],[0,'ə',DE_MEDIUM]]]],
+ ['ihn', [['iː','n'],[[0,'i',DE_COMMON],[0,'ɪ',DE_COMMON],[0,'ə',DE_MEDIUM]]]],
+ ['in', [['ɪ','n'],[[0,'ə',DE_COMMON]]]],
+ ['nach', [['n','ɑː','x'],[[1,'a',DE_COMMON]]]],
+]);
+// The following are documented multi-syllable weak forms. Only add the
+// changes inside a connected phrase, not as isolated or accentuated words.
+// Keep the word's distinguishing nasal/consonant; no whole-word skip.
+const DE_MULTI_WEAK_RULES=new Map([
+ ['einer',[['ai','n','ə','ʀ'],[[0,'',DE_MEDIUM]]]],
+ ['einem',[['ai','n','ə','m'],[[0,'',DE_MEDIUM],[1,'',DE_MEDIUM]]]],
+ ['ihren',[['iː','ʀ','ə','n'],[[0,'i',DE_MEDIUM],[0,'ɪ',DE_MEDIUM],[1,'ɐ',DE_MEDIUM]]]],
+ ['ihrem',[['iː','ʀ','ə','m'],[[0,'i',DE_MEDIUM],[0,'ɪ',DE_MEDIUM],[1,'ɐ',DE_MEDIUM]]]],
+ ['ihnen',[['iː','n','ə','n'],[[0,'i',DE_MEDIUM],[0,'ɪ',DE_MEDIUM],[1,'',DE_MEDIUM]]]],
+ ['über',[['yː','b','ə','ʀ'],[[0,'y',DE_MEDIUM],[0,'ʏ',DE_MEDIUM]]]],
+ ['werden',[['v','eː','ʀ','d','ə','n'],[[3,'',DE_MEDIUM]]]],
+]);
+const DE_PREP_CONTEXT=new Set(['an','auf','aus','bei','hinter','in','mit','nach','neben','seit','über','unter','von','vor','zu','zwischen']);
+const DE_NASAL_CONTEXT=new Set(['den','ein','einen','in','an','von','ihn']);
+const DE_COMMON_FINAL_T=new Set(['machst','ist','sind','nicht','jetzt','hast','bist']);
+const DE_EQUIVALENT=new Map([['ai','aɪ'],['aɪ','ai'],['au','aʊ'],['aʊ','au'],['ɑː','aː'],['aː','ɑː']]);
+function validDeSpan(word,text){
+ const span=word?.char_span;
+ return typeof word?.text==='string'&&Array.isArray(span)&&span.length===2&&Number.isInteger(span[0])&&Number.isInteger(span[1])&&span[0]>=0&&span[1]>span[0]&&span[1]<=text.length&&text.slice(span[0],span[1])===word.text?span:null;
+}
+function expandGermanTarget(target){
+ if(target?.format!=='pronunciada-target'||target.version!==1||target.lang!=='de'||typeof target.text!=='string'||!Array.isArray(target.words))return {target,changes:[]};
+ const words=target.words,text=target.text,changes=[],slots=new Map();
+ function add(slot,ipa,prior,rule){
+  const p=slot?.phone;
+  if(!p||p.ipa===ipa||!Array.isArray(p.alts)||p.alts.some(a=>!Array.isArray(a)||a.length!==2||typeof a[0]!=='string'||!Number.isFinite(a[1]))||p.alts.some(a=>a[0]===ipa))return;
+  const key=slot.wi+'|'+slot.si+'|'+slot.pi;
+  const existing=slots.get(key)||[];
+  if(p.alts.length+existing.length>=DE_MAX_ALTS||existing.some(x=>x.ipa===ipa))return;
+  const c={wi:slot.wi,si:slot.si,pi:slot.pi,word:words[slot.wi].text,from:p.ipa,ipa,prior,rule};
+  existing.push(c);slots.set(key,existing);changes.push(c);
+ }
+ function flat(w,wi){
+  if(w?.uncertain!==false||w?.oov!==false||!validDeSpan(w,text)||!Array.isArray(w.syllables)||!w.syllables.length)return null;
+  const out=[];
+  for(let si=0;si<w.syllables.length;si++){
+   const syllable=w.syllables[si];
+   if(!Array.isArray(syllable?.phones)||!syllable.phones.length)return null;
+   for(let pi=0;pi<syllable.phones.length;pi++){
+    const phone=syllable.phones[pi];
+    if(typeof phone?.ipa!=='string'||!phone.ipa||typeof phone.nucleus!=='boolean')return null;
+    out.push({wi,si,pi,syllable,phone});
+   }
+   if(syllable.phones.filter(p=>p.nucleus===true).length!==1)return null;
+  }
+  return out;
+ }
+ const lists=words.map(flat);
+ const spans=words.map(w=>validDeSpan(w,text));
+ const adjacent=(a,b)=>a&&b&&a[1]<=b[0]&&/^\s+$/.test(text.slice(a[1],b[0]));
+ for(let wi=0;wi<words.length;wi++){
+  const w=words[wi],p=lists[wi];if(!p?.length)continue;
+  const lower=w.text.toLocaleLowerCase('de');
+  const normalCase=w.text!==w.text.toLocaleUpperCase('de');
+  const before=wi>0&&adjacent(spans[wi-1],spans[wi]);
+  const after=wi+1<words.length&&adjacent(spans[wi],spans[wi+1]);
+  const connected=normalCase&&(before||after);
+  const knownShape=rule=>rule&&p.length===rule[0].length&&p.every((s,i)=>s.phone.ipa===rule[0][i]);
+  const rule=DE_WEAK_RULES.get(lower);
+  if(connected&&knownShape(rule)&&w.syllables.length===1&&[null,0].includes(w.syllables[0].stress)){
+   for(const [i,ipa,prior] of rule[1])add(p[i],ipa,prior,'weak');
+  }
+  const multi=DE_MULTI_WEAK_RULES.get(lower);
+  if(connected&&before&&after&&knownShape(multi)){
+   for(const [i,ipa,prior] of multi[1])add(p[i],ipa,prior,'weak-multisyllable');
+  }
+  // Strong reductions with a nasal core. The first sound must not be
+  // isolated, and the recognized consonant cannot itself be deleted.
+  if(connected&&before&&w.syllables.length===1&&[null,0].includes(w.syllables[0].stress)){
+   if(['ihm','ihn'].includes(lower)&&knownShape(rule)&&!p[1].phone.alts?.some(a=>a[0]==='')){
+    add(p[0],'',DE_MEDIUM,'weak-clitic');add(p[1],p[1].phone.ipa+'̩',DE_MEDIUM,'weak-clitic');
+   }
+   if(lower==='dem'&&knownShape(rule)&&DE_PREP_CONTEXT.has(words[wi-1].text.toLocaleLowerCase('de'))&&!p[2].phone.alts?.some(a=>a[0]==='')){
+    add(p[0],'',DE_MEDIUM,'weak-clitic');add(p[1],'',DE_MEDIUM,'weak-clitic');add(p[2],'m̩',DE_MEDIUM,'weak-clitic');
+   }
+  }
+  // Strong deletion variants only in a documented clitic context; never
+  // make an entire word optional or introduce broad deletion combinations.
+  if(connected&&after&&w.syllables.length===1&&[null,0].includes(w.syllables[0].stress)){
+   if(lower==='ich'&&p.length===2&&p[0].phone.ipa==='ɪ'&&p[1].phone.ipa==='ç')add(p[0],'',DE_MEDIUM,'weak-clitic');
+   if(lower==='in'&&p.length===2&&p[0].phone.ipa==='ɪ'&&p[1].phone.ipa==='n')add(p[0],'',DE_MEDIUM,'weak-clitic');
+  }
+  // Established German/ZIPA realizations, preserving phonemic contrasts.
+  for(let i=0;i<p.length;i++){
+   const slot=p[i],f=slot.phone,ipa=f.ipa,prev=p[i-1],next=p[i+1];
+   const same=DE_EQUIVALENT.get(ipa);if(same)add(slot,same,DE_COMMON,'equivalent');
+   if(f.nucleus&&/^[ieouyø]ː$/u.test(ipa)&&slot.syllable.stress===0)add(slot,ipa.slice(0,-1),DE_COMMON,'unstressed-length');
+   if(i===p.length-1&&f.nucleus&&['eː','e'].includes(ipa)&&w.syllables.length>1&&lower.endsWith('e')&&[0,null].includes(slot.syllable.stress))add(slot,'ə',DE_COMMON,'final-schwa');
+   if(DE_RHOTICS.includes(ipa)){
+    for(const rh of DE_RHOTICS)if(rh!==ipa)add(slot,rh,DE_COMMON,'r-variants');
+    if(prev?.phone.nucleus&&(!next||!next.phone.nucleus)&&(prev.phone.ipa.endsWith('ː')||prev.phone.ipa==='ə')){
+     add(slot,'ɐ',DE_COMMON,'r-vocalization');
+     if(!next&&prev.phone.ipa==='ə'&&lower.endsWith('er')){
+      add(prev,'ɐ',DE_COMMON,'r-vocalization');
+      add(slot,'',DE_COMMON,'r-vocalization');
+     }
+    }
+   }
+   if(f.nucleus&&ipa.endsWith('ɐ')&&ipa.length>1){
+    const v=ipa.slice(0,-1);
+    if(/^(?:[aeiouyøɛɪʊɔʏœɑ]ː?|a[iuɪʊ])$/u.test(v)){
+     for(const rh of DE_RHOTICS)add(slot,v+rh,DE_MEDIUM,'r-variants');
+    }
+   }
+   // The model's existing schwa deletion rule, plus explicit syllabic sonorant.
+   if(i===p.length-2&&ipa==='ə'&&f.nucleus&&[null,0].includes(slot.syllable.stress)&&/(?:en|em|el)$/u.test(lower)&&['n','m','l'].includes(next?.phone.ipa)){
+    add(slot,'',DE_COMMON,'syllabic-sonorant');
+    add(next,next.phone.ipa+'̩',DE_COMMON,'syllabic-sonorant');
+    if(next.phone.ipa==='m'&&next.phone.alts?.some(a=>a[0]==='n'))add(next,'n̩',DE_MEDIUM,'syllabic-sonorant');
+   }
+   if(i===p.length-1&&f.nucleus&&/^[nml]̩$/u.test(ipa)&&/(?:en|em|el)$/u.test(lower)&&[null,0].includes(slot.syllable.stress))add(slot,'ə'+ipa[0],DE_COMMON,'syllabic-sonorant');
+   if(i===0&&f.nucleus&&DE_VOWEL.test(ipa))add(slot,'ʔ'+ipa,DE_MEDIUM,'glottal-onset');
+  }
+  const last=p.at(-1),nextFirst=after?lists[wi+1]?.[0]:null;
+  if(connected&&DE_COMMON_FINAL_T.has(lower)&&last.phone.ipa==='t'&&p.length>1&&!p.at(-2).phone.nucleus)add(last,'',DE_MEDIUM,'common-final-t');
+  if(nextFirst&&!nextFirst.phone.nucleus){
+   if(last.phone.ipa==='t'&&p.length>1&&!p.at(-2).phone.nucleus)add(last,'',DE_MEDIUM,'connected-t');
+   if(connected&&DE_NASAL_CONTEXT.has(lower)&&last.phone.ipa==='n'&&!last.phone.nucleus){
+    const c=nextFirst.phone.ipa;
+    if(/^[pbm]/u.test(c))add(last,'m',DE_MEDIUM,'nasal-assimilation');
+    if(/^[kg]/u.test(c))add(last,'ŋ',DE_MEDIUM,'nasal-assimilation');
+   }
+  }
+ }
+ if(!changes.length)return {target,changes};
+ const copy=structuredClone(target);
+ for(const c of changes)copy.words[c.wi].syllables[c.si].phones[c.pi].alts.push([c.ipa,c.prior]);
+ return {target:copy,changes};
+}
+
+function germanScoringTarget(target){
+ try{return expandGermanTarget(target).target}catch(e){console.warn('Natural pronunciation reference not expanded; using stored reference',e);return target}
+}
+
+
 const $=id=>document.getElementById(id);
 async function boot(){
 const LEVELS=['A1.1','A1.2','A2.1','A2.2','B1.1','B1.2'];
@@ -677,7 +850,7 @@ async function record(){
     if(!scored){status('تم التسجيل. استمع إلى نطقك وقارنه بالصوت المرجعي؛ لا توجد درجة لهذه الجملة بعد.');return}
     ctx=new AudioContext();const a=await ctx.decodeAudioData(await blob.arrayBuffer());const samples=await to16k(a);await ctx.close();ctx=null;if(samples.length<1600)throw Error('التسجيل قصير جدًا.');
     let peak=0;for(let j=0;j<samples.length;j++)peak=Math.max(peak,Math.abs(samples[j]));if(peak<.001)throw Error('لم يظهر صوت واضح في التسجيل.');
-    decodeEnd=performance.now();scoringNow=true;const r=await engine.score(samples,engine.background?item.target:structuredClone(item.target));scoringNow=false;scoreEnd=performance.now();clearInterval(refreshTimer);const n=pct(r.prob);if(n===null)throw Error('نتيجة غير صالحة');
+    decodeEnd=performance.now();scoringNow=true;const scoringTarget=germanScoringTarget(item.target);const r=await engine.score(samples,engine.background?scoringTarget:structuredClone(scoringTarget));scoringNow=false;scoreEnd=performance.now();clearInterval(refreshTimer);const n=pct(r.prob);if(n===null)throw Error('نتيجة غير صالحة');
     const words=(Array.isArray(r.words)?r.words:[]).map(w=>({text:str(w.text,100),score:pct(w.prob),omitted:!!w.omitted,phones:(Array.isArray(w.phones)?w.phones:[]).map(p=>({ipa:str(p.ipa,30),score:pct(p.prob)}))}));
     const attempt={score:n,goal,date:new Date().toISOString(),completeness:pct(r.completeness),words};
     // Save before animation, so an interrupted animation cannot lose a completed result.
