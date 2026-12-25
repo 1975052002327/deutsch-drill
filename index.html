@@ -72,7 +72,7 @@ body.practice-dock-visible #inline-listen,body.practice-dock-visible #inline-rec
 <p id="boot-status" class="notice" role="status">جارٍ فتح بيانات التطبيق والتحقق منها…</p>
 <p id="storage-error" class="notice" role="alert" hidden></p>
 <div id="app-content" hidden>
-<header><div><div class="brand" dir="ltr">DEUTSCH DRILL</div><h1>Ramadan <span class="version">V1.13</span></h1></div><div class="profile"><select id="profile" aria-label="المتدرب"></select></div></header>
+<header><div><div class="brand" dir="ltr">DEUTSCH DRILL</div><h1>Ramadan <span class="version">V1.14</span></h1></div><div class="profile"><select id="profile" aria-label="المتدرب"></select></div></header>
 <nav aria-label="التنقل"><button class="active" id="tab-practice">التدريب</button><button id="tab-library">المكتبة</button><button id="tab-settings">الإعدادات</button></nav>
 <section id="practice">
 <div class="panel">
@@ -177,6 +177,9 @@ body.practice-dock-visible #inline-listen,body.practice-dock-visible #inline-rec
 <div class="panel stack"><h2>حزمة تأسيس العائلة</h2><p id="engine-import-wait" class="notice" hidden>انتظر انتهاء تجهيز المحرك قبل استيراد الملفات أو تصديرها.</p><p class="muted">انقل الدروس والأهداف الفونيمية والمقاطع البشرية الموجودة على هذا الهاتف دون ملفات المتدربين أو نتائجهم أو رمز الإدارة.</p><button id="family-export">إنشاء حزمة تأسيس للبنات</button><p id="family-status" class="muted" role="status"></p></div><div class="panel stack"><h2>تثبيت Deutsch Drill</h2><div class="row tight" style="align-items:center"><img id="install-icon" alt="" width="52" height="52" style="flex:0 0 52px;border-radius:12px" hidden><div style="flex:1"><strong>Deutsch Drill – Ramadan</strong><p id="install-status" class="muted" role="status">يمكنك تثبيت التطبيق على الشاشة الرئيسية.</p></div></div><button id="install-app" class="primary">تثبيت التطبيق على الهاتف</button><p id="offline-status" class="muted">تحتاج الجلسة الأولى إلى الإنترنت لتحميل الواجهة ومحرك النطق.</p></div>
 <div class="panel stack"><h2>المتدربون</h2><label>اسم متدرب جديد<input id="new-profile" maxlength="40" placeholder="الاسم"></label><button id="add-profile">إضافة متدرب</button><p class="muted">تحفظ الأسماء والنتائج على هذا الجهاز، ولا ترسل التسجيلات.</p></div>
 <div class="panel stack"><h2>إعدادات التدريب</h2><label>الهدف النهائي (%) <input id="goal" type="number" min="50" max="100" step="1" value="90"></label><label class="check"><input id="adaptive" type="checkbox"> أهداف مرحلية حسب أفضل محاولة سابقة</label><label class="check"><input id="sound" type="checkbox" checked> المؤثرات الصوتية</label><p class="muted">الأهداف المرحلية تساعد على التدرج، لكن إتقان الدرس يبقى مرتبطًا بالهدف النهائي.</p>
+<h3>الاستماع التلقائي</h3>
+<label class="check"><input id="auto-listen" type="checkbox" checked> استمع تلقائيًا عند الانتقال إلى بطاقة جديدة</label>
+<p class="muted">تُسمع الجملة مرة واحدة عند الانتقال، ويبقى زر «استمع» متاحًا للتكرار.</p>
 <h3>الانتقال التلقائي</h3>
 <label class="check"><input id="auto-advance" type="checkbox"> الانتقال تلقائيًا بعد تقييم ناجح</label>
 <div class="row"><label>درجة الانتقال (%)<input id="auto-advance-score" type="number" inputmode="numeric" min="50" max="100" step="1" value="90"></label><label>مدة الانتظار (ثوانٍ)<input id="auto-advance-seconds" type="number" inputmode="numeric" min="1" max="60" step="1" value="5"></label></div>

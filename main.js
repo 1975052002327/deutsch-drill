@@ -20,7 +20,7 @@ const preparedListeningTargets={"nwn-a11-k01-kennenlernen-003":{"format":"pronun
 // V1.13: per-trainee automatic advancement. Existing databases and backup schema are unchanged.
 const advanceInt=(value,fallback,min,max)=>value===null||value===''||!Number.isFinite(Number(value))?fallback:clamp(Math.round(Number(value)),min,max);
 const advancePrefs=p=>({autoAdvance:p?.autoAdvance===true,autoAdvanceScore:advanceInt(p?.autoAdvanceScore,90,50,100),autoAdvanceSeconds:advanceInt(p?.autoAdvanceSeconds,5,1,60)});
-const fresh=(id,name)=>({id,name,position:builtins[0].id,goal:90,adaptive:false,speed:1,repeats:1,sound:true,...advancePrefs(),history:{}});
+const fresh=(id,name)=>({id,name,position:builtins[0].id,goal:90,adaptive:false,speed:1,repeats:1,sound:true,autoListen:true,...advancePrefs(),history:{}});
 function attemptsOf(value){
  if(!Array.isArray(value))return [];
  return value.filter(a=>a&&Number.isFinite(a.score)&&a.score>=0&&a.score<=100).map(a=>({
@@ -31,7 +31,7 @@ function attemptsOf(value){
 function cleanProfile(p){
  if(!p||!safeId(p.id)||!str(p.name,40))return null;
  const h={};if(p.history&&typeof p.history==='object')for(const [k,v] of Object.entries(p.history))if(safeId(k))h[k]=attemptsOf(v);
- return {...fresh(p.id,str(p.name,40)),position:safeId(p.position)?p.position:builtins[0].id,goal:clamp(Math.round(Number(p.goal)||90),50,100),adaptive:!!p.adaptive,speed:[.75,1,1.15].includes(Number(p.speed))?Number(p.speed):1,repeats:[1,2,3,5].includes(Number(p.repeats))?Number(p.repeats):1,sound:p.sound!==false,...advancePrefs(p),history:h};
+ return {...fresh(p.id,str(p.name,40)),position:safeId(p.position)?p.position:builtins[0].id,goal:clamp(Math.round(Number(p.goal)||90),50,100),adaptive:!!p.adaptive,speed:[.75,1,1.15].includes(Number(p.speed))?Number(p.speed):1,repeats:[1,2,3,5].includes(Number(p.repeats))?Number(p.repeats):1,sound:p.sound!==false,autoListen:p.autoListen!==false,...advancePrefs(p),history:h};
 }
 function cleanItem(x){
  if(!x||!safeId(x.id)||!safeId(x.lesson)||!LEVELS.includes(x.level)||!str(x.title,100)||!str(x.text,500)||x.text.trim().length>500)return null;
@@ -280,7 +280,15 @@ function saveAttempt(who,sid,attempt){
 }
 const profile=()=>state.profiles.find(p=>p.id===state.active);
 const all=()=>[...builtins,...state.extra];
-const groups=()=>{const map=new Map();for(const x of all()){const k=x.level+'|'+x.lesson;if(!map.has(k))map.set(k,{key:k,level:x.level,title:x.title,items:[]});map.get(k).items.push(x)}return [...map.values()].sort((a,b)=>LEVELS.indexOf(a.level)-LEVELS.indexOf(b.level))};
+// Catalog arrays are immutable snapshots: imports and restore replace the array.
+ // Cache lesson groups until the catalog changes, not on every control refresh.
+ let groupedCatalog=null,cachedGroups=[],cachedGroupMap=new Map();
+ const groups=()=>{
+  if(groupedCatalog!==state.extra){const map=new Map();for(const x of all()){const k=x.level+'|'+x.lesson;if(!map.has(k))map.set(k,{key:k,level:x.level,title:x.title,items:[]});map.get(k).items.push(x)}
+   cachedGroupMap=map;cachedGroups=[...map.values()].sort((a,b)=>LEVELS.indexOf(a.level)-LEVELS.indexOf(b.level));groupedCatalog=state.extra}
+  return cachedGroups;
+ };
+
 let current=all().find(x=>x.id===profile().position)||builtins[0];
 let libraryLevel=current.level,phase='idle',engine=null,rec=null,stream=null,timer=null,started=0,recordingURL=null,activeTab='practice',speechToken=0,fx=null,animation=0,showSummary=false;
 // Presentation-only state: deliberately not included in the persistent data.
@@ -324,11 +332,11 @@ function startAutoAdvance(score,who,item){
  },100);
 }
 $('dock-stay').onclick=cancelAutoAdvance;
-document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelAutoAdvance()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelSpeech()});
 window.addEventListener('pagehide',cancelAutoAdvance);
 let engineLoading=false,engineProgress=null,engineText='',autoAttempted=false,autoTimer=null;
 const displayTitle=g=>g.items.every(hasTarget)?g.title.replace(/استماع فقط/g,'استماع وتقييم'):g.title;
-const group=()=>groups().find(g=>g.key===current.level+'|'+current.lesson);
+const group=()=>{groups();return cachedGroupMap.get(current.level+'|'+current.lesson)};
 const hist=(x=current,p=profile())=>p.history[x.id]||[];
 const best=(x=current,p=profile())=>{const h=hist(x,p);return h.length?Math.max(...h.map(a=>a.score)):null};
 const attained=x=>(best(x)??-1)>=profile().goal;
@@ -348,7 +356,7 @@ function settingsStatus(s){$('settings-status').textContent=s}
 function silence(){if(fx){const old=fx;fx=null;old.close().catch(()=>{})}}
 function unlockSound(){if(!profile().sound)return;try{fx??=new AudioContext();if(fx.state==='suspended')fx.resume().catch(()=>{})}catch{}}
 function tone(freq,delay,duration,volume=.04){if(!profile().sound||!fx||fx.state!=='running')return;try{const o=fx.createOscillator(),g=fx.createGain(),t=fx.currentTime+delay;o.type='sine';o.frequency.value=freq;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(volume,t+.018);g.gain.exponentialRampToValueAtTime(.0001,t+duration);o.connect(g);g.connect(fx.destination);o.start(t);o.stop(t+duration+.01)}catch{}}
-function animateScore(n,goal){const token=++animation,start=performance.now(),duration=750;for(let j=0;j<7;j++)tone(250+j*n*.65,j*.09,.075,.018);const notes=n>=goal?[523,659,784,1047]:n>=80?[523,659,784]:n>=70?[440,587]:[392,494];notes.forEach((f,j)=>tone(f,.77+j*.13,.20));return new Promise(resolve=>{function frame(now){if(token!==animation){resolve();return}const t=Math.min(1,(now-start)/duration);gauge(Math.round(n*(1-(1-t)**2)));if(t<1)requestAnimationFrame(frame);else resolve()}requestAnimationFrame(frame);setTimeout(()=>{if(token===animation)gauge(n);resolve()},1000)})}
+function animateScore(n,goal){const token=++animation,start=performance.now(),duration=250;for(let j=0;j<3;j++)tone(250+j*n*.65,j*.06,.055,.018);const notes=n>=goal?[523,659,784,1047]:n>=80?[523,659,784]:n>=70?[440,587]:[392,494];notes.forEach((f,j)=>tone(f,.19+j*.075,.11));return new Promise(resolve=>{function frame(now){if(token!==animation){resolve();return}const t=Math.min(1,(now-start)/duration);gauge(Math.round(n*(1-(1-t)**2)));if(t<1)requestAnimationFrame(frame);else resolve()}requestAnimationFrame(frame);setTimeout(()=>{if(token===animation)gauge(n);resolve()},350)})}
 // Human reference audio is private, local, and stored separately from profile history.
 let referenceDBPromise=null,reference=null,referenceLoading=false,referenceRequest=0,activeReference=null;
 function referenceDB(){
@@ -397,11 +405,11 @@ function releaseReference(){
 }
 function finishSpeech(token){if(token!==speechToken)return;speechPlaying=false;renderDock()}
 function cancelSpeech(){cancelAutoAdvance();speechToken++;releaseReference();try{window.speechSynthesis?.cancel()}catch{}speechPlaying=false;renderDock()}
-function playReference(count){
+function playReference(count,automatic=false){
  if(phase!=='idle'||!reference)return;
  silence();$('audio').pause();cancelSpeech();const token=speechToken;
  const url=URL.createObjectURL(reference.blob),player=new Audio(url);activeReference={player,url};speechPlaying=true;renderDock();
- const failed=()=>{if(token!==speechToken)return;releaseReference();finishSpeech(token);status('تعذر تشغيل التسجيل الأصلي. يمكنك اختيار الصوت الآلي.')};
+ const failed=e=>{if(token!==speechToken)return;releaseReference();finishSpeech(token);status(automatic&&e?.name==='NotAllowedError'?'تعذر بدء الاستماع تلقائيًا. اضغط «استمع» على هذا الجهاز.':'تعذر تشغيل التسجيل الأصلي. يمكنك اختيار الصوت الآلي.')};
  function once(n){
   if(token!==speechToken||phase!=='idle'||n<1)return;
   player.currentTime=0;player.playbackRate=profile().speed;player.preservesPitch=true;
@@ -410,7 +418,7 @@ function playReference(count){
  }
  once(count);
 }
-function speak(text,count=1){
+function speak(text,count=1,automatic=false){
  if(phase!=='idle')return;
  cancelAutoAdvance();
  if(!window.speechSynthesis||!window.SpeechSynthesisUtterance){status('النطق الآلي غير متاح في هذا المتصفح.');return}
@@ -422,7 +430,7 @@ function speak(text,count=1){
   try{
    const u=new SpeechSynthesisUtterance(text);u.lang='de-DE';u.rate=profile().speed;const voices=speechSynthesis.getVoices();const v=voices.find(v=>v.lang.toLowerCase()==='de-de')||voices.find(v=>v.lang.toLowerCase().startsWith('de'));if(v)u.voice=v;
    u.onend=()=>{if(token!==speechToken)return;if(n>1)setTimeout(()=>once(n-1),300);else finishSpeech(token)};
-   u.onerror=e=>{if(token!==speechToken)return;finishSpeech(token);if(e.error!=='interrupted'&&e.error!=='canceled')status('تعذر تشغيل الصوت الألماني. تحقق من أصوات Android.')};
+   u.onerror=e=>{if(token!==speechToken)return;finishSpeech(token);if(e.error!=='interrupted'&&e.error!=='canceled')status(automatic&&e.error==='not-allowed'?'تعذر بدء الاستماع تلقائيًا. اضغط «استمع» على هذا الجهاز.':'تعذر تشغيل الصوت الألماني. تحقق من أصوات Android.')};
    speechSynthesis.speak(u);
   }catch(e){if(token===speechToken){finishSpeech(token);status('تعذر تشغيل الصوت الألماني. تحقق من أصوات Android.')}}
  }
@@ -430,9 +438,25 @@ function speak(text,count=1){
 }
 function clearAudio(){$('audio').pause();$('audio').removeAttribute('src');$('audio').load();$('audio').hidden=true;if(recordingURL)URL.revokeObjectURL(recordingURL);recordingURL=null}
 function renderProfiles(){const el=$('profile');el.replaceChildren();for(const p of state.profiles){const o=document.createElement('option');o.value=p.id;o.textContent=p.name;el.append(o)}el.value=state.active}
-function renderSettings(){const p=profile(),prefs=advancePrefs(p);$('goal').value=p.goal;$('adaptive').checked=p.adaptive;$('sound').checked=p.sound;$('speed').value=p.speed;$('repeats').value=p.repeats;$('auto-advance').checked=prefs.autoAdvance;$('auto-advance-score').value=prefs.autoAdvanceScore;$('auto-advance-seconds').value=prefs.autoAdvanceSeconds}
+function renderSettings(){const p=profile(),prefs=advancePrefs(p);$('goal').value=p.goal;$('adaptive').checked=p.adaptive;$('sound').checked=p.sound;$('speed').value=p.speed;$('repeats').value=p.repeats;$('auto-listen').checked=p.autoListen!==false;$('auto-advance').checked=prefs.autoAdvance;$('auto-advance-score').value=prefs.autoAdvanceScore;$('auto-advance-seconds').value=prefs.autoAdvanceSeconds}
 function showTab(tab){if(phase!=='idle')return;if(activeTab==='settings'&&tab!=='settings')lockManager(true);cancelSpeech();activeTab=tab;for(const t of ['practice','library','settings']){$(t).hidden=t!==tab;$('tab-'+t).classList.toggle('active',t===tab)}if(tab==='library'){renderLibrary();scrollPanel('library')}if(tab==='settings'){renderSettings();renderManager();scrollPanel('settings')}controls();if(tab==='practice')scrollPanel('prompt-panel');scheduleAutoEngine()}
-function choose(x){if(phase!=='idle'||!x)return;current=x;libraryLevel=x.level;profile().position=x.id;showSummary=false;save();render();showTab('practice')}
+// Wait for the matching human recording (if any). Never play a stale card
+// or interrupt a manual listen, recording, tab change, or profile change.
+function listenOnArrival(ready,who,item){
+ if(who.autoListen===false)return;
+ const token=speechToken,request=referenceRequest;
+ Promise.resolve(ready).then(()=>{
+  if(token!==speechToken||request!==referenceRequest||who!==profile()||item!==current||who.autoListen===false||activeTab!=='practice'||phase!=='idle'||document.hidden||speechPlaying||!$('audio').paused)return;
+  if(reference)playReference(1,true);else speak(item.text,1,true);
+ }).catch(()=>{});
+}
+function choose(x){
+ if(phase!=='idle'||!x)return;
+ const changed=current.id!==x.id||activeTab!=='practice';
+ current=x;libraryLevel=x.level;const who=profile();who.position=x.id;showSummary=false;save();
+ const referenceReady=render();showTab('practice');
+ if(changed)listenOnArrival(referenceReady,who,x);
+}
 function controls(){
  const g=group(),idx=g.items.findIndex(x=>x.id===current.id),idle=phase==='idle',h=hist(),b=best(),threshold=goalFor();
  for(const id of ['profile','tab-practice','tab-library','tab-settings','speed','repeats','jump-number','jump-button'])$(id).disabled=!idle;
@@ -537,7 +561,7 @@ function render(){
  $('unprepared').hidden=hasTarget(current);$('reward').hidden=true;
  const h=hist();lastReached=false;lastAttemptGoal=goalFor();gauge(h.at(-1)?.score??null);renderWords(h.at(-1));
  status(!hasTarget(current)?'تدرب بالاستماع والتسجيل؛ لا توجد درجة قبل تجهيز الهدف الفونيمي.':'');
- renderProfiles();renderSettings();controls();refreshReference();
+ renderProfiles();renderSettings();controls();return refreshReference();
 }
 function renderSummary(){
  const g=group(),done=g.items.filter(attained).length,next=groups()[groups().findIndex(s=>s.key===g.key)+1];$('reward').hidden=false;
@@ -653,12 +677,12 @@ async function record(){
     if(!scored){status('تم التسجيل. استمع إلى نطقك وقارنه بالصوت المرجعي؛ لا توجد درجة لهذه الجملة بعد.');return}
     ctx=new AudioContext();const a=await ctx.decodeAudioData(await blob.arrayBuffer());const samples=await to16k(a);await ctx.close();ctx=null;if(samples.length<1600)throw Error('التسجيل قصير جدًا.');
     let peak=0;for(let j=0;j<samples.length;j++)peak=Math.max(peak,Math.abs(samples[j]));if(peak<.001)throw Error('لم يظهر صوت واضح في التسجيل.');
-    decodeEnd=performance.now();scoringNow=true;const r=await engine.score(samples,structuredClone(item.target));scoringNow=false;scoreEnd=performance.now();clearInterval(refreshTimer);const n=pct(r.prob);if(n===null)throw Error('نتيجة غير صالحة');
+    decodeEnd=performance.now();scoringNow=true;const r=await engine.score(samples,engine.background?item.target:structuredClone(item.target));scoringNow=false;scoreEnd=performance.now();clearInterval(refreshTimer);const n=pct(r.prob);if(n===null)throw Error('نتيجة غير صالحة');
     const words=(Array.isArray(r.words)?r.words:[]).map(w=>({text:str(w.text,100),score:pct(w.prob),omitted:!!w.omitted,phones:(Array.isArray(w.phones)?w.phones:[]).map(p=>({ipa:str(p.ipa,30),score:pct(p.prob)}))}));
     const attempt={score:n,goal,date:new Date().toISOString(),completeness:pct(r.completeness),words};
     // Save before animation, so an interrupted animation cannot lose a completed result.
     const saved=await saveAttempt(who,item.id,attempt);if(saved)(who.history[item.id]??=[]).push(attempt);saveEnd=performance.now();lastReached=saved&&n>=goal;lastAttemptGoal=goal;
-    gauge(0);scoringView();await new Promise(r=>setTimeout(r,70));await animateScore(n,goal);renderWords(attempt);const elapsed=((performance.now()-begin)/1000).toFixed(1);
+    gauge(0);scoringView();renderWords(attempt);await animateScore(n,goal);const elapsed=((performance.now()-begin)/1000).toFixed(1);
     $('timing-details').hidden=false;$('timing-breakdown').textContent='تجهيز الصوت: '+((decodeEnd-begin)/1000).toFixed(1)+' ث · تحليل المحرك: '+((scoreEnd-decodeEnd)/1000).toFixed(1)+' ث · حفظ النتيجة: '+((saveEnd-scoreEnd)/1000).toFixed(1)+' ث · عرض النتيجة: '+((performance.now()-saveEnd)/1000).toFixed(1)+' ث';
     status((n>=who.goal?'حققت الهدف النهائي!':n>=goal?'حققت الهدف المرحلي!':'أعد المحاولة بهدوء.')+' · '+elapsed+' ثانية'+(saved?'':' · تعذر حفظ النتيجة'));
     if(saved)advanceScore=n;
@@ -788,7 +812,7 @@ function renderManager(){
  $('manager-unlock').disabled=managerBusy;$('manager-save-pin').disabled=managerBusy;$('manager-recover').disabled=managerBusy;
  // Hide AND disable the privileged controls. Runtime action guards independently
  // verify the in-memory session, even if a DOM event is dispatched manually.
- for(const id of ['new-profile','add-profile','goal','adaptive','sound','auto-advance','auto-advance-score','auto-advance-seconds','export-pack','export-pending','backup','family-export'])$(id).disabled=!allowed;
+ for(const id of ['new-profile','add-profile','goal','adaptive','sound','auto-listen','auto-advance','auto-advance-score','auto-advance-seconds','export-pack','export-pending','backup','family-export'])$(id).disabled=!allowed;
  managerFileButtons();
  if(!available&&!managerBusy)managerMessage('حماية الإدارة غير متاحة أو تعذر قراءة رمزها. بقي التدريب والبيانات كما هي؛ لا تمسح بيانات التطبيق.');
 }
@@ -892,7 +916,10 @@ async function updateSettings(event){
  if(['goal','adaptive','sound'].includes(id)){
   if(!requireManager()){renderSettings();return}
   p.goal=clamp(Math.round(Number($('goal').value)||90),50,100);p.adaptive=$('adaptive').checked;p.sound=$('sound').checked;
- }else if(['auto-advance','auto-advance-score','auto-advance-seconds'].includes(id)){
+ }else if(id==='auto-listen'){
+   if(!requireManager()){renderSettings();return}
+   p.autoListen=$('auto-listen').checked;cancelSpeech();
+  }else if(['auto-advance','auto-advance-score','auto-advance-seconds'].includes(id)){
   if(!requireManager()){renderSettings();return}
   cancelAutoAdvance();
   if(id==='auto-advance')p.autoAdvance=$('auto-advance').checked;
@@ -906,7 +933,7 @@ async function updateSettings(event){
  lastReached=false;lastAttemptGoal=goalFor();if(!p.sound)silence();
  const saving=save();renderSettings();controls();const saved=await saving;if(!saved)settingsStatus('تعذر حفظ الإعدادات.');
 }
-for(const id of ['goal','adaptive','sound','auto-advance','auto-advance-score','auto-advance-seconds','speed','repeats'])$(id).onchange=updateSettings;
+for(const id of ['goal','adaptive','sound','auto-listen','auto-advance','auto-advance-score','auto-advance-seconds','speed','repeats'])$(id).onchange=updateSettings;
 // These word targets are prepared with the same Pronunciada German reference
 // generator. Only ordinary words with fully known pronunciations are combined.
 // Numbers, abbreviations, unsupported words and punctuation stay ungraded.
