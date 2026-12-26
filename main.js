@@ -181,6 +181,7 @@ const KEY='drill-v13';
 const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));
 const pct=n=>Number.isFinite(n)?clamp(Math.round(n*100),0,100):null;
 const color=n=>n==null?'#aab9cf':n<50?'#f87171':n<70?'#fb923c':n<80?'#facc15':n<90?'#86efac':'#4ade80';
+const scoreInk=n=>n==null?'var(--score-null)':n<50?'var(--score-low)':n<70?'var(--score-mid)':n<80?'var(--score-fair)':n<90?'var(--score-close)':'var(--score-high)';
 const read=(k,fallback)=>{try{return JSON.parse(localStorage.getItem(k))??fallback}catch{return fallback}};
 const uuid=()=>globalThis.crypto?.randomUUID?.()||('local-'+Date.now()+'-'+Math.random().toString(36).slice(2));
 const safeId=s=>typeof s==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,100}$/.test(s)&&!['constructor','prototype','__proto__'].includes(s);
@@ -193,6 +194,41 @@ const preparedListeningTargets={"nwn-a11-k01-kennenlernen-003":{"format":"pronun
 // V1.13: per-trainee automatic advancement. Existing databases and backup schema are unchanged.
 const advanceInt=(value,fallback,min,max)=>value===null||value===''||!Number.isFinite(Number(value))?fallback:clamp(Math.round(Number(value)),min,max);
 const advancePrefs=p=>({autoAdvance:p?.autoAdvance===true,autoAdvanceScore:advanceInt(p?.autoAdvanceScore,90,50,100),autoAdvanceSeconds:advanceInt(p?.autoAdvanceSeconds,5,1,60)});
+// V1.18: display-only per-profile choices, isolated from cards and results.
+const appearanceThemes=Object.freeze([
+ {id:'midnight',label:'أزرق ليلي',sw1:'#142539',sw2:'#4e80b1'},
+ {id:'onyx',label:'أسود وبنفسجي',sw1:'#181522',sw2:'#8c72bc'},
+ {id:'ocean',label:'أزرق هادئ',sw1:'#3a566e',sw2:'#a9c7d8'},
+ {id:'forest',label:'أخضر غابي',sw1:'#274941',sw2:'#90be9e'},
+ {id:'rose',label:'وردي ناعم',sw1:'#f9e3ed',sw2:'#bf6596'},
+ {id:'lilac',label:'لافندر',sw1:'#ebe0fa',sw2:'#9674ba'},
+ {id:'mint',label:'نعناعي فاتح',sw1:'#e5f4e9',sw2:'#72aa98'}
+]);
+const appearanceDepths=['soft','bold','glass'];
+const appearanceRoles=['auto','adult','shams','roua','nada'];
+const familyLooks=Object.freeze({adult:{theme:'midnight',depth:'bold',name:''},shams:{theme:'onyx',depth:'bold',name:'شمس'},roua:{theme:'ocean',depth:'glass',name:'رؤى'},nada:{theme:'rose',depth:'soft',name:'ندى'}});
+function appearanceRole(p){
+ const explicit=p?.appearanceRole;if(appearanceRoles.includes(explicit)&&explicit!=='auto')return explicit;
+ const name=String(p?.name||'').trim().normalize('NFKD').toLowerCase().replace(/\p{M}/gu,'').replace(/ـ/g,'').split(/[\s_-]+/)[0];
+ if(['شمس','shams','chams','shamss','chamss'].includes(name))return 'shams';
+ if(['روى','روي','روا','روءى','رواء','roua','rouaa','roaa','roa','rua','ruaa','ruwa'].includes(name))return 'roua';
+ if(['ندى','ندي','nada','nadaa'].includes(name))return 'nada';
+ return 'adult';
+}
+function appearancePrefs(p){
+ const role=appearanceRole(p),fallback=familyLooks[role],saved=p?.appearance;
+ if(role==='adult')return {role,theme:fallback.theme,depth:fallback.depth};
+ return {role,theme:appearanceThemes.some(t=>t.id===saved?.theme)?saved.theme:fallback.theme,depth:appearanceDepths.includes(saved?.depth)?saved.depth:fallback.depth};
+}
+function cleanAppearance(p){
+ const out={};if(appearanceRoles.includes(p?.appearanceRole)&&p.appearanceRole!=='auto')out.appearanceRole=p.appearanceRole;
+ if(p?.appearance&&typeof p.appearance==='object'){
+  const a={};if(appearanceThemes.some(t=>t.id===p.appearance.theme))a.theme=p.appearance.theme;if(appearanceDepths.includes(p.appearance.depth))a.depth=p.appearance.depth;
+  if(Object.keys(a).length)out.appearance=a;
+ }
+ return out;
+}
+
 const fresh=(id,name)=>({id,name,position:builtins[0].id,goal:90,adaptive:false,speed:1,repeats:1,sound:true,autoListen:true,...advancePrefs(),history:{}});
 function attemptsOf(value){
  if(!Array.isArray(value))return [];
@@ -204,7 +240,7 @@ function attemptsOf(value){
 function cleanProfile(p){
  if(!p||!safeId(p.id)||!str(p.name,40))return null;
  const h={};if(p.history&&typeof p.history==='object')for(const [k,v] of Object.entries(p.history))if(safeId(k))h[k]=attemptsOf(v);
- return {...fresh(p.id,str(p.name,40)),position:safeId(p.position)?p.position:builtins[0].id,goal:clamp(Math.round(Number(p.goal)||90),50,100),adaptive:!!p.adaptive,speed:[.75,1,1.15].includes(Number(p.speed))?Number(p.speed):1,repeats:[1,2,3,5].includes(Number(p.repeats))?Number(p.repeats):1,sound:p.sound!==false,autoListen:p.autoListen!==false,...advancePrefs(p),history:h};
+ return {...fresh(p.id,str(p.name,40)),position:safeId(p.position)?p.position:builtins[0].id,goal:clamp(Math.round(Number(p.goal)||90),50,100),adaptive:!!p.adaptive,speed:[.75,1,1.15].includes(Number(p.speed))?Number(p.speed):1,repeats:[1,2,3,5].includes(Number(p.repeats))?Number(p.repeats):1,sound:p.sound!==false,autoListen:p.autoListen!==false,...advancePrefs(p),...cleanAppearance(p),history:h};
 }
 function cleanItem(x){
  if(!x||!safeId(x.id)||!safeId(x.lesson)||!LEVELS.includes(x.level)||!str(x.title,100)||!str(x.text,500)||x.text.trim().length>500)return null;
@@ -516,7 +552,7 @@ const attained=x=>(best(x)??-1)>=profile().goal;
 function goalFor(x=current){const p=profile(),b=best(x);return p.adaptive&&b!==null?Math.min(p.goal,Math.max(Math.min(65,p.goal),b+5)):p.goal}
 const point=(n,r)=>[150-r*Math.cos(n*Math.PI/100),145-r*Math.sin(n*Math.PI/100)];
 for(let n=0;n<100;n+=2){const p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('d',`M${point(n,120)} A120 120 0 0 1 ${point(n+2,120)}`);p.setAttribute('stroke',color(n));p.setAttribute('stroke-width',20);p.setAttribute('fill','none');$('arcs').append(p)}
-function gauge(n){$('score').textContent=n==null?'—':n+'%';$('score').setAttribute('fill',n==null?'#f4f7fb':color(n));const p=n==null?[150,145]:point(n,100);$('needle').setAttribute('x2',p[0]);$('needle').setAttribute('y2',p[1])}
+function gauge(n){$('score').textContent=n==null?'—':n+'%';$('score').style.fill=scoreInk(n);const p=n==null?[150,145]:point(n,100);$('needle').setAttribute('x2',p[0]);$('needle').setAttribute('y2',p[1])}
 function status(s){
  $('status').textContent=s;
  if(phase==='recording')updateDockTime();
@@ -610,8 +646,47 @@ function speak(text,count=1,automatic=false){
  once(count);
 }
 function clearAudio(){$('audio').pause();$('audio').removeAttribute('src');$('audio').load();$('audio').hidden=true;if(recordingURL)URL.revokeObjectURL(recordingURL);recordingURL=null}
+// Only the active daughter's display preferences are editable without the PIN.
+// This function never reads/writes audio, results, targets, thresholds or locks.
+const themeGrid=$('theme-grid');
+for(const t of appearanceThemes){
+ const b=document.createElement('button');b.type='button';b.className='theme-choice';b.dataset.themeChoice=t.id;b.setAttribute('aria-pressed','false');
+ const sw=document.createElement('span');sw.className='theme-swatch';sw.style.setProperty('--sw1',t.sw1);sw.style.setProperty('--sw2',t.sw2);sw.setAttribute('aria-hidden','true');
+ const label=document.createElement('span');label.textContent=t.label;b.append(sw,label);b.onclick=()=>changeAppearance({theme:t.id});themeGrid.append(b);
+}
+function renderAppearance(){
+ const p=profile(),look=appearancePrefs(p),child=look.role!=='adult';
+ const root=document.documentElement;
+ if(root.dataset.theme!==look.theme){root.dataset.theme=look.theme;const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=getComputedStyle(root).getPropertyValue('--bg').trim()||'#101b2c';}
+ if(root.dataset.depth!==look.depth)root.dataset.depth=look.depth;
+ $('active-name').textContent=p.name;$('appearance-panel').hidden=!child;$('appearance-name').textContent=child?familyLooks[look.role].name:'';
+ $('appearance-depth').value=look.depth;$('appearance-role').value=appearanceRoles.includes(p.appearanceRole)?p.appearanceRole:'auto';
+ for(const b of themeGrid.children){b.setAttribute('aria-pressed',String(b.dataset.themeChoice===look.theme));b.disabled=!child||phase!=='idle'}
+ $('appearance-depth').disabled=!child||phase!=='idle';$('appearance-reset').disabled=!child||phase!=='idle';
+ $('appearance-role').disabled=!managerAccess();
+}
+async function changeAppearance(change){
+ const p=profile(),look=appearancePrefs(p);
+ if(activeTab!=='settings'||phase!=='idle'||look.role==='adult')return;
+ const previous=p.appearance;
+ const next=change===null?undefined:{theme:appearanceThemes.some(t=>t.id===change?.theme)?change.theme:look.theme,depth:appearanceDepths.includes(change?.depth)?change.depth:look.depth};
+ if(next)p.appearance=next;else delete p.appearance;
+ renderAppearance();$('appearance-status').textContent='جارٍ حفظ المظهر…';const ok=await save();
+ if(!ok&&p.appearance===next){if(previous===undefined)delete p.appearance;else p.appearance=previous;}
+ if(profile()===p){renderAppearance();$('appearance-status').textContent=ok?'تم حفظ مظهرك.':'تعذّر حفظ المظهر. لم يتغير التدريب.'}
+}
+$('appearance-depth').onchange=()=>changeAppearance({depth:$('appearance-depth').value});
+$('appearance-reset').onclick=()=>changeAppearance(null);
+$('appearance-role').onchange=async()=>{
+ const p=profile(),role=$('appearance-role').value;
+ if(!requireManager()||!appearanceRoles.includes(role)){renderAppearance();return}
+ const previous=p.appearanceRole;if(role==='auto')delete p.appearanceRole;else p.appearanceRole=role;
+ renderAppearance();const ok=await save();if(!ok&&(p.appearanceRole===role||role==='auto'&&p.appearanceRole===undefined)){if(previous===undefined)delete p.appearanceRole;else p.appearanceRole=previous;}
+ if(profile()===p){renderAppearance();$('appearance-role-status').textContent=ok?'تم حفظ هوية المظهر دون تعديل بيانات التدريب.':'تعذّر حفظ هوية المظهر.'}
+};
+
 function renderProfiles(){const el=$('profile');el.replaceChildren();for(const p of state.profiles){const o=document.createElement('option');o.value=p.id;o.textContent=p.name;el.append(o)}el.value=state.active}
-function renderSettings(){const p=profile(),prefs=advancePrefs(p);$('goal').value=p.goal;$('adaptive').checked=p.adaptive;$('sound').checked=p.sound;$('speed').value=p.speed;$('repeats').value=p.repeats;$('auto-listen').checked=p.autoListen!==false;$('auto-advance').checked=prefs.autoAdvance;$('auto-advance-score').value=prefs.autoAdvanceScore;$('auto-advance-seconds').value=prefs.autoAdvanceSeconds}
+function renderSettings(){renderAppearance();const p=profile(),prefs=advancePrefs(p);$('goal').value=p.goal;$('adaptive').checked=p.adaptive;$('sound').checked=p.sound;$('speed').value=p.speed;$('repeats').value=p.repeats;$('auto-listen').checked=p.autoListen!==false;$('auto-advance').checked=prefs.autoAdvance;$('auto-advance-score').value=prefs.autoAdvanceScore;$('auto-advance-seconds').value=prefs.autoAdvanceSeconds}
 function showTab(tab){if(phase!=='idle')return;if(activeTab==='settings'&&tab!=='settings')lockManager(true);cancelSpeech();activeTab=tab;for(const t of ['practice','library','settings']){$(t).hidden=t!==tab;$('tab-'+t).classList.toggle('active',t===tab)}if(tab==='library'){renderLibrary();scrollPanel('library')}if(tab==='settings'){renderSettings();renderManager();scrollPanel('settings')}controls();if(tab==='practice')scrollPanel('prompt-panel');scheduleAutoEngine()}
 // Wait for the matching human recording (if any). Never play a stale card
 // or interrupt a manual listen, recording, tab change, or profile change.
@@ -716,8 +791,8 @@ function renderWords(attempt){
  const title=document.createElement('h3');title.textContent='تقييم الكلمات والأصوات';$('words').append(title);
  const bad=[];
  for(const w of attempt.words){
-  const d=document.createElement('div');d.className='word';const row=document.createElement('div');row.className='between';row.dir='ltr';const b=document.createElement('button');b.textContent='🔊 '+w.text;b.lang='de';b.onclick=()=>speak(w.text);const score=document.createElement('strong');score.textContent=w.omitted?'لم تُنطق':w.score===null?'—':w.score+'%';score.style.color=color(w.score);row.append(b,score);d.append(row);
-  const phones=document.createElement('div');phones.className='phones';for(const p of w.phones){const s=document.createElement('span');s.className='phone';s.textContent=p.ipa+' '+(p.score===null?'—':p.score+'%');s.style.color=color(p.score);phones.append(s)}d.append(phones);$('words').append(d);
+  const d=document.createElement('div');d.className='word';const row=document.createElement('div');row.className='between';row.dir='ltr';const b=document.createElement('button');b.textContent='🔊 '+w.text;b.lang='de';b.onclick=()=>speak(w.text);const score=document.createElement('strong');score.textContent=w.omitted?'لم تُنطق':w.score===null?'—':w.score+'%';score.style.color=scoreInk(w.score);row.append(b,score);d.append(row);
+  const phones=document.createElement('div');phones.className='phones';for(const p of w.phones){const s=document.createElement('span');s.className='phone';s.textContent=p.ipa+' '+(p.score===null?'—':p.score+'%');s.style.color=scoreInk(p.score);phones.append(s)}d.append(phones);$('words').append(d);
   if(w.omitted||w.score!==null&&w.score<profile().goal)bad.push(w);
  }
  const unique=[...new Map(bad.sort((a,b)=>(a.omitted?-1:a.score??100)-(b.omitted?-1:b.score??100)).map(w=>[w.text,w])).values()].slice(0,8);
@@ -985,7 +1060,7 @@ function renderManager(){
  $('manager-unlock').disabled=managerBusy;$('manager-save-pin').disabled=managerBusy;$('manager-recover').disabled=managerBusy;
  // Hide AND disable the privileged controls. Runtime action guards independently
  // verify the in-memory session, even if a DOM event is dispatched manually.
- for(const id of ['new-profile','add-profile','goal','adaptive','sound','auto-listen','auto-advance','auto-advance-score','auto-advance-seconds','export-pack','export-pending','backup','family-export'])$(id).disabled=!allowed;
+ for(const id of ['new-profile','add-profile','appearance-role','goal','adaptive','sound','auto-listen','auto-advance','auto-advance-score','auto-advance-seconds','export-pack','export-pending','backup','family-export'])$(id).disabled=!allowed;
  managerFileButtons();
  if(!available&&!managerBusy)managerMessage('حماية الإدارة غير متاحة أو تعذر قراءة رمزها. بقي التدريب والبيانات كما هي؛ لا تمسح بيانات التطبيق.');
 }
@@ -1079,7 +1154,7 @@ window.addEventListener('storage',event=>{if(event.key===MANAGER_KEY||event.key=
 for(const id of ['import-pack','restore'])$(id).onchange=managerFileButtons;
 
 for(const t of ['practice','library','settings'])$('tab-'+t).onclick=()=>showTab(t);
-$('profile').onchange=()=>{if(phase!=='idle')return;state.active=$('profile').value;current=all().find(x=>x.id===profile().position)||builtins[0];libraryLevel=current.level;showSummary=false;save();render();showTab(activeTab)};
+$('profile').onchange=()=>{if(phase!=='idle')return;state.active=$('profile').value;$('appearance-status').textContent='';$('appearance-role-status').textContent='';current=all().find(x=>x.id===profile().position)||builtins[0];libraryLevel=current.level;showSummary=false;save();render();showTab(activeTab)};
 $('add-profile').onclick=async()=>{if(!requireManager())return;const name=str($('new-profile').value,40);if(!name){settingsStatus('اكتب الاسم أولًا.');return}if(state.profiles.some(p=>p.name.toLowerCase()===name.toLowerCase())){settingsStatus('هذا الاسم موجود.');return}const p=fresh(uuid(),name);state.profiles.push(p);state.active=p.id;current=builtins[0];libraryLevel=current.level;showSummary=false;$('new-profile').value='';const saving=save();render();const saved=await saving;storageStatus();settingsStatus(saved?'تمت إضافة المتدرب.':'أضيف في الجلسة الحالية فقط: تعذر الحفظ.')};
 // Children may change playback preferences only; never read protected input
 // values while saving speed/repetition or use those controls to change goals.
