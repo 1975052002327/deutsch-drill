@@ -1085,7 +1085,7 @@ function managerResetFiles(){
 }
 function managerFileButtons(){
  const locked=!managerAccess()||managerFileBusy||engineLoading;
- for(const id of ['family-export','export-pack','export-pending','backup','release-model-memory','clear-model-cache'])$(id).disabled=locked;
+ for(const id of ['family-export','export-pack','export-pending','export-ipa-audit','ipa-export-level','backup','release-model-memory','clear-model-cache'])$(id).disabled=locked;
  if(customBusy||phase!=='idle')for(const id of ['release-model-memory','clear-model-cache'])$(id).disabled=true;
  for(const id of ['import-pack','restore'])$(id).disabled=locked;
  $('import-confirm').disabled=locked||!$('import-pack').files?.length;
@@ -1111,7 +1111,7 @@ function renderManager(){
  $('manager-unlock').disabled=managerBusy;$('manager-save-pin').disabled=managerBusy;$('manager-recover').disabled=managerBusy;
  // Hide AND disable the privileged controls. Runtime action guards independently
  // verify the in-memory session, even if a DOM event is dispatched manually.
- for(const id of ['new-profile','add-profile','appearance-role','goal','adaptive','sound','auto-listen','auto-advance','auto-advance-score','auto-advance-seconds','fast-evaluation','export-pack','export-pending','backup','family-export'])$(id).disabled=!allowed;
+ for(const id of ['new-profile','add-profile','appearance-role','goal','adaptive','sound','auto-listen','auto-advance','auto-advance-score','auto-advance-seconds','fast-evaluation','export-pack','export-pending','export-ipa-audit','ipa-export-level','backup','family-export'])$(id).disabled=!allowed;
  managerFileButtons();
  spy?.render();
  if(!available&&!managerBusy)managerMessage('حماية الإدارة غير متاحة أو تعذر قراءة رمزها. بقي التدريب والبيانات كما هي؛ لا تمسح بيانات التطبيق.');
@@ -1348,8 +1348,88 @@ $('custom-add').onclick=async()=>{
  }finally{customBusy=false;$('custom-add').disabled=false;$('app-content').inert=false;scheduleAutoEngine()}
 };
 function download(name,data,compact=false){const blob=new Blob([JSON.stringify(data,null,compact?0:2)],{type:'application/json'}),url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-$('export-pack').onclick=()=>{if(!requireManager()||engineLoading||managerFileBusy)return;download('Deutsch-Drill-Lessons.json',{format:'deutsch-drill-pack-v1',lessons:all()})};
-$('export-pending').onclick=()=>{if(!requireManager()||engineLoading||managerFileBusy)return;download('Deutsch-Drill-Pending.json',{format:'deutsch-drill-pack-v1',lessons:all().filter(x=>!hasTarget(x))})};
+// V1.23: read-only streaming exports. Never serialize the whole catalogue
+// into an enormous pretty-printed UTF-16 string. No scoring/storage changes.
+// BEGIN DD_STREAM_EXPORT
+async function makeLessonExport(items,{audit=false,compress=false,scope='all',allowed=()=>true,onProgress=()=>{}}={}){
+ const encoder=new TextEncoder(),count=items.length;
+ if(!count)throw Error('لا توجد بطاقات في النطاق المختار.');
+ const header=audit?JSON.stringify({format:'deutsch-drill-ipa-audit-v1',scope,count,exportedAt:new Date().toISOString()}).slice(0,-1)+',"lessons":[':'{"format":"deutsch-drill-pack-v1","lessons":[';
+ let index=0,opened=false,closed=false;
+ const stream=new ReadableStream({
+  async pull(controller){
+   if(!allowed())throw Error('أُقفلت الإدارة. لم يتم إنشاء ملف ناقص.');
+   if(!opened){opened=true;controller.enqueue(encoder.encode(header));return}
+   if(index<count){
+    // Build small chunks; only the current card is stringified at a time.
+    // Yield to the browser between chunks to keep the interface responsive.
+    let bytes=0,parts=[];
+    while(index<count&&parts.length<24&&bytes<96*1024){
+     const x=items[index];
+     // Audit uses the EXACT stored target, not a regenerated pronunciation.
+     // It excludes translation, reference audio, profiles, attempts and settings.
+     const value=audit?{id:x.id,level:x.level,lesson:x.lesson,title:x.title,text:x.text,ipa:x.ipa??'',target:x.target??null}:x;
+     const json=(index===0?'':',')+JSON.stringify(value);
+     parts.push(json);bytes+=json.length;index++;
+    }
+    controller.enqueue(encoder.encode(parts.join('')));
+    onProgress(index,count);
+    await new Promise(resolve=>setTimeout(resolve,0));
+    return;
+   }
+   if(!closed){closed=true;controller.enqueue(encoder.encode(']}'));controller.close()}
+  }
+ });
+ const type=compress?'application/gzip':'application/json';
+ if(compress&&typeof CompressionStream!=='function')throw Error('الضغط غير متاح على هذا المتصفح. اختر مستوى واحدًا للتصدير.');
+ const output=compress?stream.pipeThrough(new CompressionStream('gzip')):stream;
+ const blob=await new Response(output,{headers:{'Content-Type':type}}).blob();
+ if(!allowed())throw Error('أُقفلت الإدارة قبل انتهاء التصدير.');
+ return blob;
+}
+// END DD_STREAM_EXPORT
+async function exportLessonsSafely(mode){
+ if(!requireManager()||engineLoading||managerFileBusy||customBusy)return;
+ const audit=mode==='audit',scope=audit?$('ipa-export-level').value:'all';
+ if(!['all',...LEVELS].includes(scope))return;
+ const items=all().filter(x=>(scope==='all'||x.level===scope)&&(mode!=='pending'||!hasTarget(x)));
+ const notice=$(audit?'ipa-export-status':'settings-status');
+ if(!items.length){notice.textContent='لا توجد بطاقات للتصدير.';return}
+ // Prefer compressing the audit into a small single file. If older browsers
+ // cannot gzip, a single-level plain JSON export is still available.
+ const compress=audit&&typeof CompressionStream==='function';
+ if(audit&&!compress&&scope==='all'){
+  notice.textContent='الضغط غير متاح في هذا المتصفح. اختر مستوى واحدًا من القائمة وأعد المحاولة.';
+  return;
+ }
+ const selected=audit?scope.replace('.','-'):'';
+ const filename=audit?'Deutsch-Drill-IPA-Audit-'+selected+'.json'+(compress?'.gz':''):mode==='pending'?'Deutsch-Drill-Pending.json':'Deutsch-Drill-Lessons.json';
+ managerFileBusy=true;const epoch=managerEpoch;
+ releaseEngineForFiles();managerFileButtons();$('app-content').inert=true;
+ notice.textContent='جارٍ تحرير ذاكرة المحرك وتجهيز '+items.length+' بطاقة…';
+ const allowed=()=>managerAccess()&&managerEpoch===epoch;
+ let wake=null,lastShown=-1;
+ try{
+  try{wake=await navigator.wakeLock?.request('screen')}catch{}
+  // Allow the worker/engine resources to be released before allocating export buffers.
+  await new Promise(resolve=>setTimeout(resolve,400));
+  if(!allowed())throw Error('أُقفلت الإدارة. أعد فتحها ثم حاول مجددًا.');
+  const blob=await makeLessonExport(items,{audit,compress,scope,allowed,onProgress:(done,total)=>{
+   if(done===total||done-lastShown>=96){lastShown=done;notice.textContent='جارٍ تجهيز '+done+' / '+total+' بطاقة…'}
+  }});
+  if(!allowed())throw Error('أُقفلت الإدارة قبل تنزيل الملف.');
+  downloadBlob(filename,blob);
+  notice.textContent='تم تجهيز '+items.length+' بطاقة ('+(blob.size/1048576).toFixed(2)+' MB). '+(audit?'أرسل هذا الملف للمراجعة؛ ليس للاستيراد.':'تم طلب تنزيل الملف؛ تحقق من مجلد التنزيلات.')+' لم تتغير أي بيانات.';
+ }catch(e){notice.textContent='تعذر التصدير: '+String(e?.message||e)+' — بقيت بيانات التدريب كما هي. '+(audit?'جرّب تصدير مستوى واحد.':'يمكن مراجعة IPA بملف مضغوط من الزر المخصص.')}
+ finally{
+  try{await wake?.release()}catch{}
+  managerFileBusy=false;$('app-content').inert=false;managerFileButtons();scheduleAutoEngine();
+ }
+}
+$('export-pack').onclick=()=>void exportLessonsSafely('all');
+$('export-pending').onclick=()=>void exportLessonsSafely('pending');
+$('export-ipa-audit').onclick=()=>void exportLessonsSafely('audit');
+
 $('backup').onclick=()=>{if(!requireManager()||engineLoading||managerFileBusy)return;download('Deutsch-Drill-Backup.json',{format:'deutsch-drill-backup-v1',state},true)};
 async function fileJSON(input,limitMB=20){const f=input.files?.[0];if(!f)throw Error('لم يتم اختيار ملف.');if(f.size>limitMB*1024*1024)throw Error('حجم الملف أكبر من '+limitMB+' ميغابايت.');return JSON.parse(await f.text())}
 // Explicit, administrator-confirmed corrections. No new card, no change to
