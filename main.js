@@ -526,6 +526,7 @@ const all=()=>[...builtins,...state.extra];
   return cachedGroups;
  };
 
+let spy=null;
 let current=all().find(x=>x.id===profile().position)||builtins[0];
 let libraryLevel=current.level,phase='idle',engine=null,rec=null,stream=null,timer=null,started=0,recordingURL=null,activeTab='practice',speechToken=0,fx=null,animation=0,showSummary=false;
 // Presentation-only state: deliberately not included in the persistent data.
@@ -645,12 +646,14 @@ function cancelSpeech(){cancelAutoAdvance();speechToken++;releaseReference();try
 function playReference(count,automatic=false){
  if(phase!=='idle'||!reference)return;
  silence();$('audio').pause();cancelSpeech();const token=speechToken;
+ const who=profile();
  const url=URL.createObjectURL(reference.blob),player=new Audio(url);activeReference={player,url};speechPlaying=true;renderDock();
  const failed=e=>{if(token!==speechToken)return;releaseReference();finishSpeech(token);status(automatic&&e?.name==='NotAllowedError'?'تعذر بدء الاستماع تلقائيًا. اضغط «استمع» على هذا الجهاز.':'تعذر تشغيل التسجيل الأصلي. يمكنك اختيار الصوت الآلي.')};
  function once(n){
   if(token!==speechToken||phase!=='idle'||n<1)return;
   player.currentTime=0;player.playbackRate=profile().speed;player.preservesPitch=true;
-  player.onended=()=>{if(token!==speechToken)return;if(n>1)setTimeout(()=>once(n-1),300);else{releaseReference();finishSpeech(token)}};
+  const listenStarted=performance.now();
+  player.onended=()=>{if(token!==speechToken)return;spy?.event('listen',who,(performance.now()-listenStarted)/1000);if(n>1)setTimeout(()=>once(n-1),300);else{releaseReference();finishSpeech(token)}};
   player.onerror=failed;player.play().catch(failed);
  }
  once(count);
@@ -661,12 +664,14 @@ function speak(text,count=1,automatic=false){
  if(!window.speechSynthesis||!window.SpeechSynthesisUtterance){status('النطق الآلي غير متاح في هذا المتصفح.');return}
  if(!str(text))return;
  silence();$('audio').pause();cancelSpeech();const token=speechToken;
+ const who=profile();
  speechPlaying=true;renderDock();
  function once(n){
   if(token!==speechToken||phase!=='idle'||n<=0)return;
   try{
    const u=new SpeechSynthesisUtterance(text);u.lang='de-DE';u.rate=profile().speed;const voices=speechSynthesis.getVoices();const v=voices.find(v=>v.lang.toLowerCase()==='de-de')||voices.find(v=>v.lang.toLowerCase().startsWith('de'));if(v)u.voice=v;
-   u.onend=()=>{if(token!==speechToken)return;if(n>1)setTimeout(()=>once(n-1),300);else finishSpeech(token)};
+   const listenStarted=performance.now();
+   u.onend=()=>{if(token!==speechToken)return;spy?.event('listen',who,(performance.now()-listenStarted)/1000);if(n>1)setTimeout(()=>once(n-1),300);else finishSpeech(token)};
    u.onerror=e=>{if(token!==speechToken)return;finishSpeech(token);if(e.error!=='interrupted'&&e.error!=='canceled')status(automatic&&e.error==='not-allowed'?'تعذر بدء الاستماع تلقائيًا. اضغط «استمع» على هذا الجهاز.':'تعذر تشغيل الصوت الألماني. تحقق من أصوات Android.')};
    speechSynthesis.speak(u);
   }catch(e){if(token===speechToken){finishSpeech(token);status('تعذر تشغيل الصوت الألماني. تحقق من أصوات Android.')}}
@@ -952,6 +957,7 @@ async function record(){
    clearInterval(timer);localStream.getTracks().forEach(t=>t.stop());stream=null;phase='scoring';scoringView();status(scored?'جارٍ تحليل النطق…':'جارٍ تجهيز التسجيل…');controls();let ctx;const begin=performance.now();let decodeEnd=begin,scoreEnd=begin,saveEnd=begin;let scoringNow=false,advanceScore=null;const refreshTimer=setInterval(()=>{if(phase==='scoring'&&engine?.background)status('جارٍ تحليل النطق… '+Math.floor((performance.now()-begin)/1000)+' ث')},1000);
    try{
     const blob=new Blob(chunks,{type:localRec.mimeType});if(!blob.size)throw Error('لم يتم تسجيل صوت.');
+    spy?.event('record',who,Math.min(90,(performance.now()-started)/1000));
     recordingURL=URL.createObjectURL(blob);$('audio').src=recordingURL;$('audio').hidden=false;
     if(!scored){status('تم التسجيل. استمع إلى نطقك وقارنه بالصوت المرجعي؛ لا توجد درجة لهذه الجملة بعد.');return}
     ctx=new AudioContext();const a=await ctx.decodeAudioData(await blob.arrayBuffer());const samples=await to16k(a);await ctx.close();ctx=null;if(samples.length<1600)throw Error('التسجيل قصير جدًا.');
@@ -973,7 +979,7 @@ async function record(){
     const words=(Array.isArray(r.words)?r.words:[]).map(w=>({text:str(w.text,100),score:pct(w.prob),omitted:!!w.omitted,phones:(Array.isArray(w.phones)?w.phones:[]).map(p=>({ipa:str(p.ipa,30),score:pct(p.prob)}))}));
     const attempt={score:n,goal,date:new Date().toISOString(),completeness:pct(r.completeness),words};
     // Save before animation, so an interrupted animation cannot lose a completed result.
-    const saved=await saveAttempt(who,item.id,attempt);if(saved)(who.history[item.id]??=[]).push(attempt);saveEnd=performance.now();lastReached=saved&&n>=goal;lastAttemptGoal=goal;
+    const saved=await saveAttempt(who,item.id,attempt);if(saved){(who.history[item.id]??=[]).push(attempt);spy?.event('score',who)}saveEnd=performance.now();lastReached=saved&&n>=goal;lastAttemptGoal=goal;
     gauge(0);scoringView();renderWords(attempt);await animateScore(n,goal);const elapsed=((performance.now()-begin)/1000).toFixed(1);
     $('timing-details').hidden=false;$('timing-breakdown').textContent='تجهيز الصوت: '+((decodeEnd-begin)/1000).toFixed(1)+' ث · تحليل المحرك: '+((scoreEnd-decodeEnd)/1000).toFixed(1)+' ث · حفظ النتيجة: '+((saveEnd-scoreEnd)/1000).toFixed(1)+' ث · عرض النتيجة: '+((performance.now()-saveEnd)/1000).toFixed(1)+' ث'+' · مدة التسجيل: '+originalSeconds.toFixed(1)+' ث'+(fullCheck?' · تحليل أولي: '+analysisSeconds.toFixed(1)+' ث؛ ثم إعادة تقييم التسجيل الكامل احتياطيًا لنتيجة ضعيفة أو غير مكتملة.':' · مدة الصوت المحلّل: '+analysisSeconds.toFixed(1)+' ث'+(removedSeconds>0?' · صمت الأطراف المستبعد: '+removedSeconds.toFixed(1)+' ث':fastWasEnabled?' · لم يُستبعد صمت من الأطراف.':' · التقييم الكامل دون اختصار.'));
     status((n>=who.goal?'حققت الهدف النهائي!':n>=goal?'حققت الهدف المرحلي!':'أعد المحاولة بهدوء.')+' · '+elapsed+' ثانية'+(saved?'':' · تعذر حفظ النتيجة'));
@@ -1107,6 +1113,7 @@ function renderManager(){
  // verify the in-memory session, even if a DOM event is dispatched manually.
  for(const id of ['new-profile','add-profile','appearance-role','goal','adaptive','sound','auto-listen','auto-advance','auto-advance-score','auto-advance-seconds','fast-evaluation','export-pack','export-pending','backup','family-export'])$(id).disabled=!allowed;
  managerFileButtons();
+ spy?.render();
  if(!available&&!managerBusy)managerMessage('حماية الإدارة غير متاحة أو تعذر قراءة رمزها. بقي التدريب والبيانات كما هي؛ لا تمسح بيانات التطبيق.');
 }
 function lockManager(clearFiles=false){
@@ -1246,7 +1253,7 @@ $('clear-model-cache').onclick=clearModelCache;
 for(const id of ['import-pack','restore'])$(id).onchange=managerFileButtons;
 
 for(const t of ['practice','library','settings'])$('tab-'+t).onclick=()=>showTab(t);
-$('profile').onchange=()=>{if(phase!=='idle')return;state.active=$('profile').value;$('appearance-status').textContent='';$('appearance-role-status').textContent='';current=all().find(x=>x.id===profile().position)||builtins[0];libraryLevel=current.level;showSummary=false;save();render();showTab(activeTab)};
+$('profile').onchange=()=>{if(phase!=='idle')return;state.active=$('profile').value;$('appearance-status').textContent='';$('appearance-role-status').textContent='';current=all().find(x=>x.id===profile().position)||builtins[0];libraryLevel=current.level;showSummary=false;save();render();showTab(activeTab);spy?.open()};
 $('add-profile').onclick=async()=>{if(!requireManager())return;const name=str($('new-profile').value,40);if(!name){settingsStatus('اكتب الاسم أولًا.');return}if(state.profiles.some(p=>p.name.toLowerCase()===name.toLowerCase())){settingsStatus('هذا الاسم موجود.');return}const p=fresh(uuid(),name);state.profiles.push(p);state.active=p.id;current=builtins[0];libraryLevel=current.level;showSummary=false;$('new-profile').value='';const saving=save();render();const saved=await saving;storageStatus();settingsStatus(saved?'تمت إضافة المتدرب.':'أضيف في الجلسة الحالية فقط: تعذر الحفظ.')};
 // Children may change playback preferences only; never read protected input
 // values while saving speed/repetition or use those controls to change goals.
@@ -1490,6 +1497,287 @@ $('family-export').onclick=async()=>{
  finally{try{await wake?.release()}catch{}managerFileBusy=false;$('app-content').inert=false;managerFileButtons()}
 };
 
+// V1.22 — isolated, opt-in parental learning summaries. No audio, words,
+// card text, recording blobs, or raw attempts are sent over the network.
+// BEGIN DD_PARENTAL
+function createParentalSync(){
+ const KEY='deutsch-drill-parental-v1',CONFIG='deutsch-drill-parental-project-v1';
+ const NAMES={shams:'شمس',roua:'رؤى',nada:'ندى'},SLOTS=Object.keys(NAMES),ZONE='Europe/Luxembourg';
+ const dayFormat=new Intl.DateTimeFormat('en-CA',{timeZone:ZONE,year:'numeric',month:'2-digit',day:'2-digit'});
+ const day=t=>{const p=Object.fromEntries(dayFormat.formatToParts(new Date(t)).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day};
+ const dayKeys=(now,n)=>{const d=new Date(day(now)+'T12:00:00Z');return Array.from({length:n},(_,i)=>new Date(d.getTime()-i*86400000).toISOString().slice(0,10))};
+ const isSlot=s=>SLOTS.includes(s);
+ const int=(n,max=1000000000)=>Number.isFinite(n)?Math.min(max,Math.max(0,Math.round(n))):0;
+ const read=(k)=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch{return null}};
+ const write=(k,v)=>{localStorage.setItem(k,JSON.stringify(v))};
+ const blank=()=>({attempts:0,cards:0,scoreSum:0,listens:0,records:0,seconds:0});
+ function config(apiKey,url){
+  apiKey=String(apiKey||'').trim();const u=new URL(String(url||'').trim());
+  if(!/^[A-Za-z0-9_-]{20,100}$/.test(apiKey)||u.protocol!=='https:'||u.port||u.username||u.password||u.search||u.hash||u.pathname!=='/'||!(/^[a-z0-9-]+\.firebaseio\.com$/.test(u.hostname)||/^[a-z0-9-]+\.[a-z0-9-]+\.firebasedatabase\.app$/.test(u.hostname)))throw Error('تحقق من Web API Key ورابط Realtime Database.');
+  return {apiKey,url:u.origin};
+ }
+ function validLink(v){
+  try{const c=config(v.apiKey,v.url);return isSlot(v.slot)&&typeof v.profileId==='string'&&typeof v.uid==='string'&&typeof v.refresh==='string'&&Number.isFinite(v.pairedAt)?{...v,...c}:null}catch{return null}
+ }
+ let link=validLink(read(KEY)),childAuth=null,parent=null,epoch=0,refreshBusy=false,childBusy=false,adminBusy=false,syncTimer=null,dirty=!!link,lastSync=0,version=0,lastSyncError='',reportList=null,linksList=null;
+ const el=id=>$(id);
+ function notice(value){el('spy-message').textContent=value}
+ function childNotice(){
+  const p=profile(),paired=link&&link.profileId===p.id;
+  el('spy-disclosure').hidden=!link;
+  el('spy-disclosure').textContent=link?(paired?'المتابعة الأبوية مفعّلة لهذا المتدرب: '+NAMES[link.slot]+' · تُرسل إحصاءات التدريب فقط. '+(lastSyncError?'المزامنة مؤجلة؛ التدريب محفوظ محليًا.':lastSync?'آخر مزامنة: '+stamp(lastSync):'بانتظار المزامنة.'):'المتابعة الأبوية مفعّلة لمتدرب آخر على هذا الجهاز. لا يُرسل نشاط هذا الحساب.'):'';
+  el('spy-child-state').textContent=link?'هذا الجهاز مرتبط بملف '+NAMES[link.slot]+' · '+(lastSyncError|| (lastSync?'آخر مزامنة: '+stamp(lastSync):'بانتظار المزامنة.')):'هذا الجهاز غير مرتبط بالمتابعة.';
+ }
+ function stamp(t){return Number.isFinite(t)&&t>0?new Date(t).toLocaleString('ar',{timeZone:ZONE,day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',year:'numeric'}):'غير معروف'}
+ function saveLink(){try{write(KEY,link);return true}catch{lastSyncError='تعذر حفظ إعداد المتابعة محليًا.';return false}}
+ function touchOpen(){
+  if(!link||document.hidden||profile().id!==link.profileId)return;
+  link.lastOpen=Date.now();saveLink();dirty=true;version++;schedule();
+ }
+ function recordEvent(kind,p,seconds=0){
+  // Never block practice or change results if telemetry fails.
+  try{
+   if(!link||p?.id!==link.profileId)return;
+   const now=Date.now(),key=day(now),stats=link.stats??(link.stats={}),d=stats[key]??(stats[key]={listens:0,records:0,seconds:0});
+   if(kind==='listen')d.listens=int(d.listens+1,100000);
+   if(kind==='record')d.records=int(d.records+1,100000);
+   if(kind==='listen'||kind==='record')d.seconds=int(d.seconds+int(seconds,180),86400);
+   link.lastPractice=now;link.lastOpen=now;const keep=new Set(dayKeys(now,30));for(const k of Object.keys(stats))if(!keep.has(k))delete stats[k];
+   saveLink();dirty=true;version++;schedule();
+  }catch{}
+ }
+ function snapshot(p,l,now){
+  const keys=dayKeys(now,30),days=Object.fromEntries(keys.map(k=>[k,blank()])),sets=Object.fromEntries(keys.map(k=>[k,new Set()]));
+  let totalCards=0,mastered=0,lastPractice=int(l.lastPractice,9e15);
+  for(const [sid,attempts] of Object.entries(p.history||{})){
+   let valid=false,best=-1;
+   for(const a of Array.isArray(attempts)?attempts:[]){
+    if(!Number.isFinite(a.score)||a.score<0||a.score>100)continue;
+    valid=true;best=Math.max(best,a.score);
+    const t=Date.parse(a.date);if(!Number.isFinite(t)||t>now+86400000)continue;
+    lastPractice=Math.max(lastPractice,t);if(t<now-31*86400000)continue;const k=day(t);
+    if(!Object.hasOwn(days,k))continue;
+    const d=days[k];d.attempts++;d.scoreSum+=Math.round(a.score);sets[k].add(sid);
+   }
+   if(valid){totalCards++;if(best>=p.goal)mastered++}
+  }
+  for(const k of keys){
+   const d=days[k],s=l.stats?.[k];d.cards=sets[k].size;
+   d.listens=int(s?.listens,100000);d.records=int(s?.records,100000);d.seconds=int(s?.seconds,86400);
+  }
+  return {schema:1,uid:l.uid,pairedAt:int(l.pairedAt,9e15),lastOpen:int(l.lastOpen,9e15),lastPractice,updatedAt:{'.sv':'timestamp'},totalCards,mastered,days};
+ }
+ function summarize(days,keys){
+  const result=blank();let active=0;
+  for(const k of keys){
+   const d=days?.[k];if(!d)continue;
+   for(const f of Object.keys(result))result[f]+=int(d[f]);
+   if(int(d.attempts)||int(d.listens)||int(d.records))active++;
+  }
+  return {...result,active,average:result.attempts?Math.round(result.scoreSum/result.attempts):null};
+ }
+ async function request(url,opts={}){
+  const ac=new AbortController(),timeout=setTimeout(()=>ac.abort(),12000);
+  try{
+   const r=await fetch(url,{...opts,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:ac.signal});
+   let value=null;try{value=await r.json()}catch{}
+   if(!r.ok){const e=Error('تعذر الاتصال بالخدمة ('+r.status+').');e.status=r.status;throw e}
+   return value;
+  }finally{clearTimeout(timeout)}
+ }
+ async function authCall(c,method,payload){
+  const v=await request('https://identitytoolkit.googleapis.com/v1/accounts:'+method+'?key='+encodeURIComponent(c.apiKey),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,returnSecureToken:true})});
+  if(!v?.localId||!v.idToken||!v.refreshToken)throw Error('تعذر التحقق من الحساب.');
+  return {uid:v.localId,token:v.idToken,refresh:v.refreshToken,expires:Date.now()+Number(v.expiresIn)*1000};
+ }
+ async function refresh(c,auth){
+  if(auth.token&&auth.expires>Date.now()+120000)return auth;
+  const v=await request('https://securetoken.googleapis.com/v1/token?key='+encodeURIComponent(c.apiKey),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'refresh_token',refresh_token:auth.refresh})});
+  if(v?.user_id!==auth.uid||!v.id_token||!v.refresh_token)throw Error('تعذر تجديد الربط.');
+  return {uid:v.user_id,token:v.id_token,refresh:v.refresh_token,expires:Date.now()+Number(v.expires_in)*1000};
+ }
+ function db(c,path,token,method='GET',body){
+  const url=c.url+'/deutschDrillV122/'+path+'.json'+(token?'?auth='+encodeURIComponent(token):'');
+  return request(url,{method,...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});
+ }
+ async function requirePrivate(c){
+  // Reject open/test databases; a network failure is not proof of denial.
+  for(const path of ['reports','links']){
+   let denied=false;try{await db(c,path,null)}catch(e){if(e.status===401||e.status===403)denied=true;else throw e}
+   if(!denied)throw Error('قاعدة البيانات غير محمية. انشر قواعد الأمان الخاصة أولًا.');
+  }
+ }
+ function schedule(delay=20000){
+  if(!link||!dirty||syncTimer!==null)return;
+  syncTimer=setTimeout(()=>{syncTimer=null;void sync()},delay);
+ }
+ async function sync(){
+  if(!link||!dirty||childBusy)return;
+  if(document.hidden||!navigator.onLine||phase!=='idle'||engineLoading||speechPlaying){schedule(30000);return}
+  if(Date.now()-lastSync<60000){schedule(60000-(Date.now()-lastSync));return}
+  const l=link,p=state.profiles.find(p=>p.id===l.profileId);if(!p){lastSyncError='ملف المتدرب المرتبط غير موجود.';childNotice();return}
+  const v=version;childBusy=true;
+  try{
+   const a=await refresh(l,childAuth&&childAuth.uid===l.uid?childAuth:{uid:l.uid,refresh:l.refresh});
+   if(link!==l)return;childAuth=a;if(l.refresh!==a.refresh){l.refresh=a.refresh;saveLink()}
+   // Delay summary generation until scoring is idle, even if auth was slow.
+   if(phase!=='idle'||engineLoading||speechPlaying||document.hidden)return;
+   const report=snapshot(p,l,Date.now());
+   await db(l,'reports/'+l.slot,a.token,'PUT',report);
+   if(link!==l)return;
+   if(version===v)dirty=false;lastSync=Date.now();lastSyncError='';
+  }catch(e){if(link===l){lastSyncError=e.status===401||e.status===403?'الربط غير متاح أو ألغاه المدير.':'المزامنة مؤجلة؛ تحقق من الإنترنت.'}}
+  finally{childBusy=false;childNotice();if(dirty&&link)schedule(lastSyncError?120000:60000)}
+ }
+ function encodeInvite(v){return 'DD122-'+btoa(JSON.stringify(v)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+ function decodeInvite(s){
+  if(!/^DD122-[A-Za-z0-9_-]{40,1200}$/.test(s))throw Error('رمز الربط غير صالح.');
+  const v=JSON.parse(atob(s.slice(6).replace(/-/g,'+').replace(/_/g,'/'))),c=config(v.apiKey,v.url);
+  if(!isSlot(v.slot)||!(/^[a-f0-9]{32}$/.test(v.code))||!Number.isSafeInteger(v.expires)||v.expires<=Date.now())throw Error('رمز الربط غير صالح أو انتهت صلاحيته.');
+  return {...c,slot:v.slot,code:v.code,expires:v.expires};
+ }
+ function access(token=epoch){return token===epoch&&managerAccess()&&!el('spy-panel').hidden}
+ function locked(){
+  epoch++;parent=null;adminBusy=false;refreshBusy=false;reportList=null;linksList=null;el('spy-panel').hidden=true;el('spy-parent-logged').hidden=true;el('spy-parent-login').hidden=false;
+  el('spy-password').value='';el('spy-invite').value='';el('spy-code').value='';el('spy-dashboard').replaceChildren();notice('');
+ }
+ function render(){
+  if(!managerAccess()){if(!el('spy-panel').hidden||parent)locked();return}
+  childNotice();
+ }
+ function element(tag,text,cls){const x=document.createElement(tag);if(text!==undefined)x.textContent=text;if(cls)x.className=cls;return x}
+ function dashboard(){
+  const host=el('spy-dashboard');host.replaceChildren();
+  const period=Number(el('spy-period').value)||1,keys=dayKeys(Date.now(),period),today=keys[0];
+  for(const slot of SLOTS){
+   const r=reportList?.[slot],l=linksList?.[slot],section=element('section',undefined,'spy-card'),h=element('h3',NAMES[slot]);section.append(h);
+   const linked=!!l?.uid,waiting=!!l&&!l.uid&&l.expires>Date.now();
+   section.append(element('p',linked?'مرتبطة بجهاز':waiting?'بانتظار إتمام الربط':'غير مرتبطة حاليًا','muted'));
+   if(!r){section.append(element('p','لا توجد بيانات وصلت بعد؛ لا يمكن الحكم على استخدامها.','notice'));host.append(section);continue}
+   const d=summarize(r.days,keys),fresh=linked&&l.uid===r.uid&&Number.isFinite(r.updatedAt)&&day(r.updatedAt)===today;
+   const activeToday=summarize(r.days,[today]).active>0;
+   section.append(element('p',activeToday?'وصل نشاط تدريب اليوم.':fresh?'لا يوجد نشاط تدريب اليوم حتى آخر مزامنة.':'لا يوجد تقرير حديث لليوم؛ الاستخدام غير مؤكد.',activeToday?'good':'muted'));
+   if(l?.uid!==r.uid)section.append(element('p','هذا تقرير الجهاز السابق.','warn'));
+   const m=element('div',undefined,'spy-grid');
+   for(const [label,value] of [['محاولات مقيمة',d.attempts],['جمل مقيمة (مجموع الأيام)',d.cards],['متوسط النتائج',d.average===null?'—':d.average+'%'],['استماع مكتمل',d.listens],['تسجيلات',d.records],['وقت الصوت الفعلي تقريبًا',Math.round(d.seconds/60)+' د'],['أيام نشطة',d.active],['جمل متقنة إجمالًا',int(r.mastered)+' / '+int(r.totalCards)]]){
+    const box=element('div',undefined,'spy-metric');box.append(element('span',label,'muted'),element('strong',String(value)));m.append(box)
+   }
+   section.append(m,element('p','آخر فتح: '+stamp(r.lastOpen)+' · آخر تدريب: '+stamp(r.lastPractice)+' · آخر مزامنة: '+stamp(r.updatedAt),'muted'),element('p','عدادات الاستماع والتسجيل والوقت متاحة منذ الربط فقط: '+stamp(r.pairedAt),'muted'));
+   const graph=element('div',undefined,'spy-days');
+   for(const k of dayKeys(Date.now(),7).reverse()){
+    const s=summarize(r.days,[k]),b=element('span',k.slice(5)+' · '+s.attempts+' محاولة'+(s.average===null?'':' · '+s.average+'%'),s.active?'spy-day active':'spy-day');
+    graph.append(b)
+   }
+   section.append(element('h4','آخر 7 أيام'),graph);host.append(section);
+  }
+ }
+ async function getParent(token){
+  if(!access(token)||!parent)throw Error('أعد تسجيل دخول المدير.');
+  const p=parent,a=await refresh(p,p.auth);
+  if(!access(token)||parent!==p)throw Error('أُغلق قسم الإدارة.');
+  p.auth=a;return p;
+ }
+ async function loadDashboard(token=epoch){
+  if(!access(token)||!parent||refreshBusy)return;
+  refreshBusy=true;
+  try{
+   const p=await getParent(token);
+   const [r,l]=await Promise.all([db(p,'reports',p.auth.token),db(p,'links',p.auth.token)]);
+   if(!access(token)||parent!==p)return;
+   reportList=r;linksList=l;dashboard();notice('تم تحديث التقارير: '+stamp(Date.now()));
+  }catch(e){if(access(token))notice('لم يتم تحديث التقارير. تحقق من الإنترنت والصلاحيات. البيانات المعروضة قديمة.')}
+  finally{if(access(token))refreshBusy=false}
+ }
+ el('spy-open').onclick=()=>{
+  if(!requireManager())return;
+  el('spy-panel').hidden=!el('spy-panel').hidden;if(el('spy-panel').hidden){locked();return}
+  const c=read(CONFIG);if(c){el('spy-api').value=c.apiKey||'';el('spy-url').value=c.url||''}childNotice();
+ };
+ el('spy-close').onclick=()=>locked();
+ el('spy-login').onsubmit=async e=>{
+  e.preventDefault();if(!access()||adminBusy)return;const token=epoch;adminBusy=true;
+  const password=el('spy-password').value;el('spy-password').value='';notice('جارٍ التحقق من الاتصال…');
+  try{
+   const c=config(el('spy-api').value,el('spy-url').value);await requirePrivate(c);
+   if(!access(token))return;
+   const a=await authCall(c,'signInWithPassword',{email:el('spy-email').value.trim(),password});
+   if(!access(token))return;
+   const [r,l]=await Promise.all([db(c,'reports',a.token),db(c,'links',a.token)]);
+   if(!access(token))return;
+   write(CONFIG,c);parent={...c,auth:a};reportList=r;linksList=l;el('spy-parent-login').hidden=true;el('spy-parent-logged').hidden=false;dashboard();notice('تم تسجيل دخول حساب المتابعة.');
+  }catch(e){if(access(token))notice(e.message||'تعذر تسجيل الدخول.')}
+  finally{if(access(token))adminBusy=false}
+ };
+ el('spy-refresh').onclick=()=>void loadDashboard();
+ el('spy-period').onchange=()=>{if(access()&&parent)dashboard()};
+ el('spy-generate').onclick=async()=>{
+  if(!access()||!parent||adminBusy)return;const token=epoch,slot=el('spy-slot').value;
+  if(!isSlot(slot)||!confirm('إنشاء رمز جديد لـ'+NAMES[slot]+'؟ سيُلغى ربط الجهاز السابق لهذا الاسم، دون حذف أي نتائج محلية.'))return;
+  adminBusy=true;el('spy-code').value='';
+  try{
+   const p=await getParent(token),code=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join(''),expires=Date.now()+30*60000;
+   await db(p,'links/'+slot,p.auth.token,'PUT',{uid:'',code,expires});
+   if(!access(token))return;
+   el('spy-code').value=encodeInvite({apiKey:p.apiKey,url:p.url,slot,code,expires});
+   notice('رمز خاص صالح لمدة 30 دقيقة ولمرة واحدة. انسخه إلى جهاز '+NAMES[slot]+'.');void loadDashboard(token);
+  }catch(e){if(access(token))notice('تعذر إنشاء رمز. تحقق من الإنترنت والقواعد.')}
+  finally{if(access(token))adminBusy=false}
+ };
+ el('spy-copy').onclick=async()=>{if(!access()||!parent||!el('spy-code').value)return;try{await navigator.clipboard.writeText(el('spy-code').value);if(access())notice('نُسخ رمز الربط.')}catch{el('spy-code').select();notice('انسخ النص يدويًا.')}};
+ el('spy-revoke').onclick=async()=>{
+  if(!access()||!parent||adminBusy)return;const slot=el('spy-slot').value,token=epoch;
+  if(!isSlot(slot)||!confirm('إيقاف الربط عن '+NAMES[slot]+'؟ ستبقى البيانات المحلية والتقرير الأخير.'))return;
+  adminBusy=true;el('spy-code').value='';
+  try{const p=await getParent(token);await db(p,'links/'+slot,p.auth.token,'DELETE');if(access(token))void loadDashboard(token)}
+  catch(e){if(access(token))notice('تعذر إيقاف الربط.')}
+  finally{if(access(token))adminBusy=false}
+ };
+ el('spy-delete-report').onclick=async()=>{
+  if(!access()||!parent||adminBusy)return;const slot=el('spy-slot').value,token=epoch;
+  if(!isSlot(slot)||!confirm('إيقاف الربط ومسح تقرير '+NAMES[slot]+' من السحابة فقط؟ لن تُمس البطاقات أو النتائج المحلية.'))return;
+  adminBusy=true;
+  try{const p=await getParent(token);await db(p,'links/'+slot,p.auth.token,'DELETE');if(!access(token))return;await db(p,'reports/'+slot,p.auth.token,'DELETE');if(access(token))void loadDashboard(token)}
+  catch(e){if(access(token))notice('تعذر إكمال الحذف السحابي. تحقق من حالة الربط.')}
+  finally{if(access(token))adminBusy=false}
+ };
+ el('spy-pair').onclick=async()=>{
+  if(!access()||adminBusy||link)return;const token=epoch;let created=null;adminBusy=true;
+  try{
+   const inv=decodeInvite(el('spy-invite').value.trim()),who=profile();
+   if(appearanceRole(who)!==inv.slot)throw Error('اختر متدربة '+NAMES[inv.slot]+' الصحيحة أولًا. يمكن للمدير تصحيح هوية المظهر.');
+   if(!confirm('ربط ملف '+who.name+' مع متابعة الأب؟ سيتم إرسال إحصاءات النتائج المحفوظة ونشاط التدريب فقط، دون أي أصوات أو نصوص.'))return;
+   el('spy-invite').value='';await requirePrivate(inv);if(!access(token)||profile()!==who)return;
+   const a=await authCall(inv,'signUp',{});if(!access(token)||profile()!==who)return;
+   // Verify that this anonymous writer cannot read any reports or invitations.
+   for(const path of ['reports','links','reports/'+inv.slot,'links/'+inv.slot]){
+    let denied=false;try{await db(inv,path,a.token)}catch(e){if(e.status===401||e.status===403)denied=true;else throw e}
+    if(!denied)throw Error('صلاحيات جهاز المتدرب غير آمنة. تحقق من القواعد.');
+   }
+   if(!access(token)||profile()!==who)return;
+   created={apiKey:inv.apiKey,url:inv.url,slot:inv.slot,profileId:who.id,uid:a.uid,refresh:a.refresh,pairedAt:Date.now(),lastOpen:Date.now(),lastPractice:0,stats:{}};
+   // Claim the one-use invite before saving local credentials.
+   await db(inv,'links/'+inv.slot,a.token,'PUT',{uid:a.uid,code:inv.code,expires:inv.expires});
+   // The pairing was authorized while admin was open; retain completed link.
+   write(KEY,created);link=created;childAuth=a;dirty=true;version++;lastSync=0;lastSyncError='';childNotice();schedule(1000);
+   if(access(token))notice('تم الربط. ستصل الإحصاءات عند توفر اتصال.');
+  }catch(e){if(access(token))notice(e.message||'تعذر الربط.')}
+  finally{if(access(token))adminBusy=false}
+ };
+ el('spy-unpair').onclick=()=>{
+  if(!access()||!link||!confirm('إيقاف الإرسال من هذا الجهاز؟ سيبقى التدريب والنتائج محفوظة محليًا. ألغ الربط أيضًا من هاتف المدير لتعطيل الحساب السحابي.'))return;
+  try{localStorage.removeItem(KEY);link=null;childAuth=null;dirty=false;version++;if(syncTimer!==null)clearTimeout(syncTimer);syncTimer=null;childNotice();notice('أُوقف الإرسال محليًا.')}catch{notice('تعذر إيقاف الربط محليًا.')}
+ };
+ // A report only leaves when the app is open and network available. No background
+ // service worker, notification, mic access, location access or remote control.
+ window.addEventListener('online',()=>{if(link){dirty=true;version++;schedule(1000)}});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden){touchOpen();childNotice()}});
+ setInterval(()=>{if(parent&&access())void loadDashboard();if(link&&dirty)schedule()},60000);
+ touchOpen();childNotice();
+ return {event:recordEvent,open:()=>{touchOpen();childNotice()},render,lock:locked};
+}
+// END DD_PARENTAL
+
+try{spy=createParentalSync()}catch(err){console.warn('Parental follow-up unavailable');$('spy-open').disabled=true;$('spy-open').textContent='المتابعة غير متاحة على هذا الجهاز';}
 render();storageStatus();renderManager();
 $('app-content').hidden=false;$('boot-status').hidden=true;renderDock();
 

@@ -134,14 +134,27 @@ input[type=checkbox],input[type=range]{box-shadow:none}
 @media(min-width:650px){.theme-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(prefers-reduced-motion:reduce){button,.progress-fill{transition:none}button:not(:disabled):active{transform:none}}
 
+
+/* V1.22 — parental summaries, scoped to the new panel. */
+#spy-panel[hidden],#spy-parent-login[hidden],#spy-parent-logged[hidden],#spy-disclosure[hidden]{display:none!important}
+#spy-panel form{margin:0}#spy-panel textarea{width:100%;max-width:100%;resize:vertical;background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px;font:13px monospace;overflow-wrap:anywhere}
+#spy-panel input{min-width:0;width:100%}#spy-panel details{min-width:0}#spy-message:empty{display:none}
+.spy-card{border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0;display:grid;gap:8px;background:var(--field)}
+.spy-card h3,.spy-card h4,.spy-card p{margin:0}.spy-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.spy-metric{display:flex;flex-direction:column;justify-content:space-between;border:1px solid var(--line);border-radius:9px;padding:7px;min-width:0;overflow-wrap:anywhere}
+.spy-metric strong{font-size:20px;color:var(--blue)}.spy-metric span{font-size:12px}.spy-days{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.spy-day{font-size:12px;border:1px solid var(--line);border-radius:6px;padding:5px;color:var(--muted)}.spy-day.active{color:var(--blue);border-color:var(--blue)}
+#spy-disclosure{font-size:13px;margin:6px 0 12px}
+
 </style>
 </head>
 <body><main>
 <p id="boot-status" class="notice" role="status">جارٍ فتح بيانات التطبيق والتحقق منها…</p>
 <p id="storage-error" class="notice" role="alert" hidden></p>
 <div id="app-content" hidden>
-<header><div><div class="brand" dir="ltr">DEUTSCH DRILL</div><h1><span id="active-name">Ramadan</span> <span class="version">V1.21</span></h1></div><div class="profile"><select id="profile" aria-label="المتدرب"></select></div></header>
+<header><div><div class="brand" dir="ltr">DEUTSCH DRILL</div><h1><span id="active-name">Ramadan</span> <span class="version">V1.22</span></h1></div><div class="profile"><select id="profile" aria-label="المتدرب"></select></div></header>
 <nav aria-label="التنقل"><button class="active" id="tab-practice">التدريب</button><button id="tab-library">المكتبة</button><button id="tab-settings">الإعدادات</button></nav>
+<p id="spy-disclosure" class="notice" role="status" hidden></p>
 <section id="practice">
 <div class="panel">
 <div class="between"><span id="level" class="pill" dir="ltr">B1.1</span><span id="position" class="muted"></span></div>
@@ -250,6 +263,53 @@ input[type=checkbox],input[type=range]{box-shadow:none}
 <p id="manager-message" class="warn" role="status" aria-live="polite"></p>
 </div>
 <div id="manager-tools" hidden inert>
+<div class="panel stack" id="spy-manager">
+  <h2>Spy · المتابعة الأبوية</h2>
+  <p class="muted">متابعة نشاط التعلم عن بُعد بموافقة الأسرة. لا تُرسل المقاطع الصوتية أو محتوى البطاقات أو نشاط الهاتف خارج التطبيق.</p>
+  <button type="button" class="primary" id="spy-open">فتح لوحة المتابعة</button>
+  <div id="spy-panel" class="stack" hidden>
+    <div class="between"><strong>متابعة العائلة</strong><button type="button" class="ghost" id="spy-close">إغلاق</button></div>
+    <div id="spy-parent-login" class="stack">
+      <details>
+        <summary>هاتف المدير · تسجيل الدخول إلى المتابعة</summary>
+        <form id="spy-login" class="stack" style="margin-top:12px">
+          <label>Firebase Web API Key<input id="spy-api" dir="ltr" spellcheck="false" autocomplete="off" required></label>
+          <label>Realtime Database URL<input id="spy-url" type="url" dir="ltr" spellcheck="false" autocomplete="off" required></label>
+          <label>بريد حساب المتابعة<input id="spy-email" dir="ltr" type="email" autocomplete="username" required></label>
+          <label>كلمة مرور حساب المتابعة<input id="spy-password" type="password" dir="ltr" autocomplete="current-password" required></label>
+          <button type="submit" class="primary">دخول المتابعة</button>
+        </form>
+      </details>
+    </div>
+    <div id="spy-parent-logged" class="stack" hidden>
+      <div class="row"><label>الفترة<select id="spy-period"><option value="1">اليوم</option><option value="7">آخر 7 أيام</option><option value="30">آخر 30 يومًا</option></select></label><button id="spy-refresh" type="button">تحديث</button></div>
+      <div id="spy-dashboard" class="stack" aria-live="polite"></div>
+      <details>
+        <summary>ربط الأجهزة وإدارة التقارير</summary>
+        <div class="stack" style="margin-top:10px">
+          <label>المتدربة<select id="spy-slot"><option value="shams">شمس</option><option value="roua">رؤى</option><option value="nada">ندى</option></select></label>
+          <button type="button" id="spy-generate">إنشاء رمز ربط مؤقت</button>
+          <label>رمز خاص صالح لمرة واحدة<textarea id="spy-code" dir="ltr" rows="3" readonly></textarea></label>
+          <button type="button" id="spy-copy">نسخ رمز الربط</button>
+          <button type="button" id="spy-revoke" class="ghost">إيقاف الربط عن هذه المتدربة</button>
+          <button type="button" id="spy-delete-report" class="ghost">إيقاف الربط ومسح تقريرها السحابي</button>
+        </div>
+      </details>
+    </div>
+    <details>
+      <summary>هاتف المتدربة · ربط هذا الجهاز</summary>
+      <div class="stack" style="margin-top:10px">
+        <p id="spy-child-state" class="muted" role="status"></p>
+        <label>رمز الربط من المدير<textarea id="spy-invite" dir="ltr" rows="3" spellcheck="false" autocomplete="off"></textarea></label>
+        <button type="button" id="spy-pair">ربط الملف النشط</button>
+        <button type="button" id="spy-unpair" class="ghost">إيقاف الإرسال من هذا الجهاز</button>
+        <p class="muted">اختر الملف الصحيح أولًا. لا تُحذف البيانات عند الربط أو الإلغاء. ستظهر للمتدربة عبارة توضح أن المتابعة مفعّلة.</p>
+      </div>
+    </details>
+    <p id="spy-message" class="notice" role="status" aria-live="polite"></p>
+  </div>
+</div>
+
 <div class="panel stack"><h2>حزمة تأسيس العائلة</h2><p id="engine-import-wait" class="notice" hidden>انتظر انتهاء تجهيز المحرك قبل استيراد الملفات أو تصديرها.</p><p class="muted">انقل الدروس والأهداف الفونيمية والمقاطع البشرية الموجودة على هذا الهاتف دون ملفات المتدربين أو نتائجهم أو رمز الإدارة.</p><button id="family-export">إنشاء حزمة تأسيس للبنات</button><p id="family-status" class="muted" role="status"></p></div><div class="panel stack"><h2>تثبيت Deutsch Drill</h2><div class="row tight" style="align-items:center"><img id="install-icon" alt="" width="52" height="52" style="flex:0 0 52px;border-radius:12px" hidden><div style="flex:1"><strong>Deutsch Drill – Ramadan</strong><p id="install-status" class="muted" role="status">يمكنك تثبيت التطبيق على الشاشة الرئيسية.</p></div></div><button id="install-app" class="primary">تثبيت التطبيق على الهاتف</button><p id="offline-status" class="muted">تحتاج الجلسة الأولى إلى الإنترنت لتحميل الواجهة ومحرك النطق.</p></div>
 <div class="panel stack"><h2>المتدربون</h2><label>اسم متدرب جديد<input id="new-profile" maxlength="40" placeholder="الاسم"></label><button id="add-profile">إضافة متدرب</button><p class="muted">تحفظ الأسماء والنتائج على هذا الجهاز، ولا ترسل التسجيلات.</p><label>هوية مظهر المتدرب الحالي (إذا اختلف اسمه)<select id="appearance-role"><option value="auto">تلقائي حسب الاسم</option><option value="adult">واجهة الأب / عامة</option><option value="shams">شمس</option><option value="roua">رؤى</option><option value="nada">ندى</option></select></label><p class="muted" id="appearance-role-status" role="status"></p></div>
 <div class="panel stack"><h2>إعدادات التدريب</h2><label>الهدف النهائي (%) <input id="goal" type="number" min="50" max="100" step="1" value="90"></label><label class="check"><input id="adaptive" type="checkbox"> أهداف مرحلية حسب أفضل محاولة سابقة</label><label class="check"><input id="sound" type="checkbox" checked> المؤثرات الصوتية</label><p class="muted">الأهداف المرحلية تساعد على التدرج، لكن إتقان الدرس يبقى مرتبطًا بالهدف النهائي.</p>
