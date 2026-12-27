@@ -271,8 +271,109 @@ function dd124WordIPA(w){
 }
 // END DD_IPA_REVIEW
 
+// V1.25: independently sourced STANDARD surface readings, only diagnostic.
+// The production scorer stays calibrated to V1.24; recordings/history are untouched.
+// Exact audited lexical whitelist + shape guard: no global phonetic replacement.
+const DD125_ER=new Set("aber abteilungsleiter aller alster altenpfleger alter amphitheater anders anfänger angenehmer anrufbeantworter anrufer arbeiter arbeitnehmer arbeitszimmer armer aufeinander ausdauer auslandssemester autofahrer außer badezimmer bechern begeistert besonders besser besserer besucher bewohner bilder bildern billiger brandenburger bruder burgtheater bäcker bücher büchern bürger computer computern containern cooler dahinter darsteller darüber dauern dauert deiner dezember dieser durcheinander dörfern echter effektiver eher eigener eimer einander einer einfacher einhundert einiger elektriker eltern emmentaler enger entspannter entweder erinnern erinnert erleichtert erster erzieher eröffnungsfeier eu-ländern euer extra-zimmer fahrkartenschalter fahrräder fairer fehler fehlern feier feiern feiert felder fenster fernseher fieber flexibler flieger flugbegleiter flüssiger freier früher fächer fächern gastgeber gedauert gefeiert gefördert gegenüber gekleckert gekümmert genauer geschirrspüler geschwister geschäftspartner geschäftspartnern gespeichert gestern gewandert gewitter gewittern geändert geärgert gläser gläsern großer größer guter hamburger hausmeister hausnummer helfer herstellers hinter hoher hotelzimmer hundert hunger häufiger häuser häusern höhenmeter höhenmetern höher hörer ihrer immer interessanter internationaler interviewer italiener jahrhundert jeder kaffeehäuser kalender keiner kellner kieler kilometer kinder kindern kinobesucher kitesurfer kleiner klettern koffer kopfhörer krankenpfleger krankenschwester kursleiter kurzer körper körpers kühler kümmern kümmert künstler kürzer lager lagerhäuser lagerhäusern langsamer lautsprecher lecker lehrer lehrern leichter leider leipziger leiser leitungswasser lernkoffer lieber lieblingsfächer lieblingslieder lieblingsschauspieler lieder liedern lockert lustiger länder ländern länger längerer maler malern mallehrer mauer meiner milder mistwetter mitarbeiter mitarbeitern miteinander mitglieder mobiler motorräder musiker mutter mäßiger nebeneinander nervöser neuer niedriger nummer nüchtern oder offener opern ordner partner partners passwörter persönlicher plätschert praktischer pullover pünktlicher quadratmeter regelmäßiger reiseführer richtiger ritter roboter roter ruhiger sauber sauer schalter schaufenstern schauspieler schietwetter schildern schlafzimmer schließfächer schneller schreiner schulfächer schwacher schwerer schwester schwestern schwieriger schöner schüchtern schüler schülern schülers sechster segelschüler seiner semester september sicher sicherer siebenhundert sinfonieorchester sommer sondern spannender speicher spieler sportlern später stadtführer starker super superteuer surfer sänger tagsüber taxifahrer teenager telefonnummer teller tellern teuer teurer theater tierbilder tochter toller traumwetter täler ufer umweltfreundlicher unser unserer unsicher unter unternehmer urlaubern vater verbessern verbessert verkäufer vermieter verzögert verändern verändert vieler vorleser vorsitzender wandern wandert wasser weiter weiterer weiterwandern welcher weniger westlicher wetter wichtiger wichtigster wieder winter woanders wohnzimmer worüber wunder wundert wärmer wörter zimmer zimmern zuhörer zweihundert zweitausendfünfhundert zweiter ähnlicher älter ämtern ändern ändert ärger ärgern öfter öfters über übers".split(' '));
+const DD125_E=new Set("abende abendkasse abstrakte adresse aktuelle alle alleine alleinerziehende allgemeinere alte alternative andere angebote anhaltende anschlussflüge anschlussstelle anzeige apfelsaftschorle apotheke arbeite arbeitsgruppe arbeitsplätze arbeitsschritte arbeitsstelle arme atmosphäre aufgabe auftritte aufträge ausflüge ausnahme aussprache auszüge badestrände bahnhofshalle bankkarte barkasse baustelle bedürfnisse beginne begriffe beide beispiele bekannte bekomme benutzername bequeme berate berge berichtete berufsschule berühmte bespreche bessere beste bestellte bestimmte besuche betreue betriebe beute bewege bezahlbare billige biologe bitte bleibe blicke blumenstraße bluse blöde boote brauche brauchte brille bringe brote brüllte buche buchmesse bunte bushaltestelle busse böse bühne checke computeranlage coole dachte danke deine denke deutsche deutschkenntnisse diese dieselbe dinge dokumente dritte drucke durchsage durchschnittliche durfte dürfte ecke ehrenamtliche eigene eile eine einfache einige einkaufsstraße einzelne einzige elbe elegante empfehle ende engagiere entdeckte entscheidungsprozesse entschuldige entspanne erinnerte erkenntnisse erkläre erklärte erlebe erledige erste erwachsene erzähle espressokanne esse eure europäische ewige fabrikgelände fahre fahrgäste fahrkarte fahrradrundreise familie fange fantasie-geschichte farbe feinde felsberge feste festere festival-gelände filme finde fingerabdrücke flasche fliege fluggäste fläche formulare fortschritte fotoapparate fotografiere frage fragerunde fragte französische frauenstraße freie freiwillige fremdsprache freude freue freunde freundliche frische frösche früchte frühstücke fußballschuhe fußgängerzone fälle fände fühle fürchte füße ganze garage gartenfreunde gebe gebäude geehrte gefühle gehe gehöre gehörte geldbörse gemeinsame gemälde gemüse gerade geregelte gerne geräte gesamtschule geschenke geschichte geschäfte gespräche getränke gewisse gitarre glaube gleiche glücklicherweise goldene grade greifzange grenze großbaustelle große grundschule gruppe größere gründe grüne grüße gurke gute gäbe gäste haare habe halbe halle halte haltestelle handschuhe hase hatte hauptsache hausaufgabe hausbesuche hause heiße helfe hellbraune heute heutzutage hilfe hinfahre hinkomme historische hitze hoffe hohe hole holte hose hunde hygiene hätte höre hörte ideale ihre instrumente interessante interessanteste interesse irgendeine jacke jahre jede jogge joggingschuhe jugendherberge jugendliche junge kaffeemaschine kalte kampagne kanadische kannte kaputte karlsstraße karriere karte kasse katastrophe katze kaufe kaufte keine kekse kenne kette kindergeburtstage kinofilme kirche klasse kleine kleinere klügere kneipe koche kollege komme komplette kompromisse konnte kontinente kontrolle konzerte kostenlose kranke kredithöhe kreditkarte kriege krise kulturangebote kunde kunsthalle kunsthistorische kunstprojekte kunstwerke kurse kurze kältere käse köche könnte küche kühe kühlschränke kümmere lachte lade lage lampe lange langweilige lasse laufe laune laute lebe lehre lehrkräfte lehrstelle leibliche leise lerne lernende lese letzte leute liebe lustige längere längste löwe mache mai-woche male manche marke maschine medikamente mehrere meine melde menge messegelände methode miete minute missverständnisse mitte mode moderne monate monatliche musikschule musste märkte möchte müde müllerstraße mündliche müsste nachspeise nachteile name nationalpark-informationsstelle naturhistorische negative nehme nette neue niederlande niedrigere nordseeschule normale normalerweise norwegische note nutze nächste nächte nähe ohne organisiere orte ottohalle papiere parkplätze passagiere passende pate pause pendle perfekte pflanze pflegekräfte pläne plätze populäre poste postzentrale praktische preise private probe probiere probleme produkte programme programmpunkte projekte prüfe punkte quelle rannte rate realistische recherchiere rechte regenjacke regionale reihe reise reisegruppe reportage reserviere richtige riesengroße riesige ringstraße rolle rote rufe ruhe runde räume römerspiele rückseite sache sagte salbe schade schaffe schalte schaue schauspielerische schiffe schlafe schlage schlechte schlimme schokolade schorle schreibe schreibtischlampe schuhe schulausflüge schule schulkantine schulklasse schultüte schwache schwierige schwimme schwäche schätze schöne schönere schönste segelboote segle sehe seine seite sekunde seminare serie singe sinne sinnvolle sitze sitzplätze solche sollte sommerbluse sonne sonnenbrille sorge soziale spannende spare speisekarte spiele sporthalle sportmesse sportschuhe sprache sprachkenntnisse sprachschule spreche stadtgeschichte stadthalle stadtmitte stammte starke statue stecke stehe stehplätze stelle stellte stimme strafe straße strecke strände studie studiere studierende stunde städte störe suche superklasse superschöne suppe surfe surfer-freunde szene sächsische säfte sätze tage tanze tasche tausch-familie teile telefoniere telefonische termine teure texte themenbereiche themenwoche tiefstwerte tiere tolle tomate tomatensauce tonhalle tore traditionelle trainiere transportiere traurige treffe treppe trinke trompete träume tüte umfrage umwelt-messe umweltfeindlichste umweltfrage umweltfreundliche unendliche unfälle unnötige unsere unterhalte unterschiede unterschiedliche untersuche urlaube verbinde verdiene vergleiche verkaufe vermisse vermute verrückte verschiedene versichertenkarte versicherungskarte verstehe versuche verträge viele viertelstunde violine vorhersage vorne vorschläge vorsätze vorteile wanderschuhe wanderwege ware warme warte wartete waschmaschine webseite wege weibliche weinberge weise weitere welche weltweite wenige werbetexte werde werke werte wertvolle wichtige wichtigste wiederhole wiese winterjacke witze witzige woche wochenende wochenmitte wochentage wohne wohngebäude wolkendecke wollte worte wunde wunderbare wunderschöne wurde wusste wäre wünsche würde würste wüste zahle zahlreiche zeige zeigte zeugnisse ziehe ziele zug-geschichte zugfahrkarte zuhause zunge zurückkomme zweite zweitgrößte zähle züge älteste ärzte öffentliche übe überlegte überprüfte übersetze".split(' '));
+function dd125Standard(t){
+ if(t?.format!=='pronunciada-target'||t.version!==1||t.lang!=='de'||!Array.isArray(t.words))return {target:t,changes:[]};
+ let out=null;const changes=[];
+ for(const [wi,w] of t.words.entries()){
+  if(w?.uncertain!==false||w?.oov!==false||!validDeSpan(w,t.text)||!Array.isArray(w.syllables)||w.syllables.length<2||!Array.isArray(w.alternatives)||w.alternatives.length)continue;
+  const s=w.syllables.at(-1),ps=s.phones,l=w.text.toLocaleLowerCase('de');
+  if(s.stress!==0||!Array.isArray(ps)||ps.filter(p=>p.nucleus===true).length!==1)continue;
+  let rule=null,index=-1;
+  if(DD125_ER.has(l)){
+   const suffix=l.endsWith('er')?'':l.endsWith('ern')?'n':l.endsWith('ers')?'s':l.endsWith('ert')?'t':null;
+   if(suffix!==null){index=ps.findIndex((p,i)=>p.ipa==='ə'&&p.nucleus&&p.alts?.some(a=>a[0]==='ɐ')&&DE_RHOTICS.includes(ps[i+1]?.ipa)&&ps[i+1].nucleus===false&&ps.slice(i+2).map(p=>p.ipa).join('|')===suffix);if(index>=0)rule='er';}
+  }
+  if(!rule&&DD125_E.has(l)&&['eː','e'].includes(ps.at(-1)?.ipa)&&ps.at(-1).nucleus&&ps.at(-1).alts?.some(a=>a[0]==='ə')){rule='e';index=ps.length-1;}
+  if(!rule)continue;
+  out??=structuredClone(t);const nw=out.words[wi],np=nw.syllables.at(-1).phones;
+  const old=dd124WordIPA(w);
+  if(rule==='er'){
+   // A coherent single-vowel reading, not independent substitutions that can
+   // accidentally accept plain schwa without r. Keep the existing reading as a full-word variant.
+   nw.alternatives.push(structuredClone(w.syllables));
+   np[index]={...np[index],ipa:'ɐ',alts:[],length:null};np.splice(index+1,1);
+  }else{
+   // For verified unstressed -e words, the standard diagnostic target is schwa.
+   np[index]={...np[index],ipa:'ə',alts:[],length:null};
+  }
+  changes.push({wi,word:w.text,rule,old,standard:dd124WordIPA(nw)});
+ }
+ return {target:out||t,changes};
+}
+
+
+// V1.26: additive, corpus-wide, language- and context-guarded regional variants.
+// Applied at runtime for every profile. All stored targets and scores remain intact.
+// No score boosts, no extra scoring pass, no general consonant-confusion rules.
+const DD126_KEY='deutsch-drill-v126-standard-variants';
+let dd126VariantsOn=true;
+try{dd126VariantsOn=localStorage.getItem(DD126_KEY)!=='off'}catch{}
+const DD126_IG_MORE=new Set('eilig fertig hungrig wenig sechsundsiebzig fünfundsechzigtausendzweihunderteinundsiebzig hallig leipzig venedig'.split(' '));
+const DD126_IG_INTERNAL=new Set('wichtigste wichtigsten wichtigster wenigstens sehenswürdigkeiten arbeitslosigkeit schwierigkeiten fähigkeiten einundzwanzigsten geschwindigkeit neuigkeiten schwierigkeit sechzigsten siebenundzwanzigsten tätigkeit unabhängigkeit zuverlässigkeit zwanzigsten'.split(' '));
+const DD126_CH=new Map([['chemie',['ç','k','x','ʃ']],['chemikerin',['ç','k','x','ʃ']],['chemiker',['ç','k','x','ʃ']],['china',['ç','k','x']],['chinesisch',['ç','k','x']],['chinese',['ç','k','x']],['chinesen',['ç','k','x']],['chinesin',['ç','k','x']]]);
+// Regional unvoiced initial s is accepted only for an existing z target or
+// this short reviewed list of German words with a voiced standard onset.
+const DD126_S_VOICED=new Set('sommerbluse sommerfestival sommer sonne sonntag'.split(' '));
+const DD126_S_NAMES=new Set('saalfeld salomon simic simon sokolowski sophia'.split(' '));
+const DD126_SHORT_VOWELS=new Set(['a','ɑ','ɛ','ɪ','ʊ','ɔ','œ','ʏ']);
+const DD126_STOP=new Set(['b','p','g','k','d','t']);
+function dd126Expand(target,enabled=dd126VariantsOn){
+ if(!enabled||target?.format!=='pronunciada-target'||target.version!==1||target.lang!=='de'||!Array.isArray(target.words))return {target,changes:[]};
+ let out=null;const changes=[];
+ for(const [wi,w] of target.words.entries()){
+  if(w?.uncertain!==false||w?.oov!==false||!validDeSpan(w,target.text)||!Array.isArray(w.syllables)||!w.syllables.length)continue;
+  if(w.syllables.some(s=>!Array.isArray(s.phones)||s.phones.filter(p=>p.nucleus===true).length!==1||s.phones.some(p=>typeof p.ipa!=='string'||!p.ipa||!Array.isArray(p.alts)||p.alts.some(a=>!Array.isArray(a)||a.length!==2||typeof a[0]!=='string'||!Number.isFinite(a[1])))))continue;
+  const p=w.syllables.flatMap((s,si)=>s.phones.map((phone,pi)=>({phone,si,pi,s}))),word=w.text,l=word.toLocaleLowerCase('de');
+  const dest=x=>{out??=structuredClone(target);return out.words[wi].syllables[x.si].phones[x.pi]};
+  function add(x,ipa,rule,prior=DE_COMMON){
+   if(!x)return;const q=out?out.words[wi].syllables[x.si].phones[x.pi]:x.phone;
+   if(q.ipa===ipa||q.alts.some(a=>a[0]===ipa)||q.alts.length>=DE_MAX_ALTS)return;
+   dest(x).alts.push([ipa,prior]);changes.push({wi,si:x.si,pi:x.pi,word,from:q.ipa,ipa,rule,kind:'alt'});
+  }
+  function actual(x){return out?out.words[wi].syllables[x.si].phones[x.pi]:x.phone}
+  const last=p.at(-1),pre=p.at(-2),first=p[0];
+  // Final -ig (including explicitly reviewed place names). Do not apply to
+  // Schurig or arbitrary proper names, Teig, Steig, etc., and never to -ig + vowel.
+  const finalIG=DD124_IG.has(l)||DD126_IG_MORE.has(l)||/^(?:ein|zwei|drei|vier|fünf|sechs|sieben|acht|neun)und(?:zwanzig|dreißig|vierzig|fünfzig|sechzig|siebzig|achtzig|neunzig)$/u.test(l);
+  if(finalIG&&l.endsWith('ig')&&pre?.phone.ipa==='ɪ'&&pre.phone.nucleus&&['ç','k'].includes(last.phone.ipa)&&!last.phone.nucleus)add(last,last.phone.ipa==='ç'?'k':'ç','ig-final');
+  if(DD126_IG_INTERNAL.has(l)&&/ig(?:st\w*|keit\w*)$/u.test(l)){
+   const hits=p.filter((x,i)=>i>0&&i+1<p.length&&p[i-1].phone.ipa==='ɪ'&&p[i-1].phone.nucleus&&['ç','k'].includes(x.phone.ipa)&&!x.phone.nucleus&&['s','k'].includes(p[i+1].phone.ipa));
+   if(hits.length===1){const x=hits[0];add(x,x.phone.ipa==='ç'?'k':'ç','ig-before-suffix');}
+  }
+  // Initial ch is lexical. Never generalise to Buch, machen, ich or Chef.
+  const ch=DD126_CH.get(l);
+  if(ch&&first&&!first.phone.nucleus){
+   if(l==='china'&&p.map(x=>x.phone.ipa).join('|')==='tʃ|iː|n|a'&&w.alternatives?.length===0){const q=dest(first);q.ipa='ç';changes.push({wi,si:first.si,pi:first.pi,word,from:'tʃ',ipa:'ç',rule:'china-primary',kind:'primary'});}
+   if(ch.includes(actual(first).ipa))for(const variant of ch)add(first,variant,'ch-lexical');
+  }
+  if(!DD126_S_NAMES.has(l)&&/^s[aeiouyäöü]/u.test(l)&&first.phone.ipa==='z'&&!first.phone.nucleus)add(first,'s','s-initial-regional');
+  if(DD126_S_VOICED.has(l)&&first.phone.ipa==='s'&&!first.phone.nucleus)add(first,'z','s-initial-regional');
+  // Diphthong notation/realization: guarded by German eu/äu spelling.
+  for(const [i,x] of p.entries()){
+   const ph=x.phone,prev=p[i-1],next=p[i+1];
+   if(ph.nucleus&&/(?:eu|äu)/u.test(l)&&['ɔɪ','ɔʏ'].includes(ph.ipa))add(x,ph.ipa==='ɔɪ'?'ɔʏ':'ɔɪ','eu-diphthong');
+   if(ph.nucleus&&l.includes('ä')&&ph.ipa==='ɛː')add(x,'eː','ae-long-regional');
+   if(DE_RHOTICS.includes(ph.ipa)&&!ph.nucleus&&prev?.phone.nucleus&&DD126_SHORT_VOWELS.has(prev.phone.ipa)&&(!next||!next.phone.nucleus)&&!ph.alts.some(a=>a[0]==='ɐ')&&/r/u.test(l))add(x,'ɐ','r-short-coda');
+   // Duden explicitly documents this r realization in Luxembourg/East Belgium.
+   if(['sport','hart'].includes(l)&&DE_RHOTICS.includes(ph.ipa)&&!ph.nucleus&&prev?.phone.nucleus&&DD126_SHORT_VOWELS.has(prev.phone.ipa)&&next?.phone.ipa==='t'&&i===p.length-2)add(x,'x','r-rhenish',DE_MEDIUM);
+  }
+  // Normal connected speech: nasal assimilation only after one labial/velar stop,
+  // only when the previous rule already permits syncope, never delete another sound.
+  if(l.endsWith('en')&&w.syllables.length>1&&last.phone.ipa==='n'&&!last.phone.nucleus&&pre?.phone.ipa==='ə'&&pre.phone.nucleus&&pre.s.stress===0&&pre.phone.alts.some(a=>a[0]==='')&&last.phone.alts.some(a=>a[0]==='n̩')){
+   const c=p.at(-3)?.phone.ipa,older=p.at(-4)?.phone.ipa;
+   if(!DD126_STOP.has(older)&&['b','p','g','k'].includes(c))add(last,['b','p'].includes(c)?'m̩':'ŋ̩','syllabic-nasal-assimilation');
+  }
+ }
+ return {target:out||target,changes};
+}
+
 function germanScoringTarget(target){
- try{return expandGermanTarget(dd124Target(target)).target}catch(e){console.warn('Natural pronunciation reference not expanded; using stored reference',e);return target}
+ let prior;try{prior=expandGermanTarget(dd124Target(target)).target}catch(e){console.warn('Natural pronunciation reference not expanded; using stored reference',e);return target}try{return dd126Expand(prior).target}catch(e){console.warn('V1.26 variant expansion failed; using V1.25 reference',e);return prior}
 }
 
 
@@ -780,7 +881,7 @@ function speak(text,count=1,automatic=false){
  }
  once(count);
 }
-function clearAudio(){$('audio').pause();$('audio').removeAttribute('src');$('audio').load();$('audio').hidden=true;if(recordingURL)URL.revokeObjectURL(recordingURL);recordingURL=null}
+function clearAudio(){dd125ResetCompare();$('audio').pause();$('audio').removeAttribute('src');$('audio').load();$('audio').hidden=true;if(recordingURL)URL.revokeObjectURL(recordingURL);recordingURL=null}
 // Only the active daughter's display preferences are editable without the PIN.
 // This function never reads/writes audio, results, targets, thresholds or locks.
 const themeGrid=$('theme-grid');
@@ -862,7 +963,7 @@ function controls(){
  $('goal-label').textContent='الهدف النهائي '+profile().goal+'%';
  $('nav-note').textContent=unlocked?'يمكنك المتابعة أو إعادة المحاولة.':'حقّق الهدف الحالي للمتابعة، أو اختر التجاوز المؤقت.';
  const n=g.items.filter(attained).length;$('mastered').textContent=`${n}/${g.items.length} متقنة`;$('lesson-progress').style.width=(n/g.items.length*100)+'%';
- if(showSummary)renderSummary();renderDock();scheduleAutoEngine();
+ if(showSummary)renderSummary();dd125CompareControls();renderDock();scheduleAutoEngine();
 }
 let lastReached=false,lastAttemptGoal=90;
 // Delegate every dock action to the original controls, keeping all existing
@@ -947,18 +1048,30 @@ function renderIPAReference(){
   for(const w of t.words){
    const ps=w.syllables.flatMap(s=>s.phones),alts=ps.filter(p=>p.alts.length).map(p=>p.ipa+' → '+p.alts.map(a=>a[0]||'∅').join(' / '));
    if(alts.length)lines.push(w.text+': '+alts.join(' · '));
+   if(Array.isArray(w.alternatives)&&w.alternatives.length)lines.push(w.text+' (بدائل الكلمة كاملة): '+w.alternatives.map(syllables=>dd124WordIPA({syllables})).join(' / '));
   }
   $('ipa-engine-alternatives').textContent=lines.join('\n')||'—';
- }catch{$('ipa-engine-value').textContent='تعذر عرض المرجع.';$('ipa-engine-alternatives').textContent=''}
+  const std=dd125Standard(t);$('ipa-standard-review').hidden=!std.changes.length;
+  $('ipa-standard-value').textContent='['+std.target.words.map(dd124WordIPA).join(' ')+']';
+  $('ipa-standard-changes').textContent=std.changes.map(c=>c.word+': '+c.old+' → '+c.standard).join('\n');
+ }catch{$('ipa-engine-value').textContent='تعذر عرض المرجع.';$('ipa-engine-alternatives').textContent='';$('ipa-standard-review').hidden=true}
 }
 $('ipa-engine-details').addEventListener('toggle',renderIPAReference);
+$('ipa-standard-variants').checked=dd126VariantsOn;
+$('ipa-standard-variants').onchange=()=>{
+ if(!requireManager()||phase!=='idle'){$('ipa-standard-variants').checked=dd126VariantsOn;return}
+ const requested=$('ipa-standard-variants').checked;
+ try{localStorage.setItem(DD126_KEY,requested?'on':'off');dd126VariantsOn=requested}catch{$('ipa-standard-variants').checked=dd126VariantsOn;return}
+ $('ipa-variants-status').textContent=dd126VariantsOn?'البدائل الموثوقة الجديدة مفعّلة لجميع المتدربين.':'عُطّلت إضافات V1.26 فقط؛ بقيت قواعد V1.25 والإعدادات السابقة.';
+ renderIPAReference();dd125ResetCompare();dd125CompareControls();
+};
 $('ipa-target-corrections').checked=dd124TargetsOn;
 $('ipa-target-corrections').onchange=()=>{
  if(!requireManager()||phase!=='idle'){$('ipa-target-corrections').checked=dd124TargetsOn;return}
  const requested=$('ipa-target-corrections').checked;
  try{localStorage.setItem(DD124_KEY,requested?'on':'off');dd124TargetsOn=requested}
  catch{$('ipa-target-corrections').checked=dd124TargetsOn;return}
- $('ipa-target-status').textContent=dd124TargetsOn?'التصحيحات الموثقة مفعّلة للمحاولات الجديدة.':'يُستخدم هدف V1.23 السابق في المحاولات الجديدة.';
+ $('ipa-target-status').textContent=dd124TargetsOn?'التصحيحات الموثقة مفعّلة للمحاولات الجديدة.':'توقفت تصحيحات V1.24 فقط؛ تخضع إضافات V1.26 للخيار المستقل.';
  renderIPAReference();
 };
 function render(){
@@ -1117,6 +1230,37 @@ async function record(){
  }catch(e){stream?.getTracks().forEach(t=>t.stop());stream=null;rec=null;phase='idle';controls();status('تعذر التسجيل: '+String(e.message||e))}
 }
 function stopRecord(){if(rec?.state==='recording'){clearInterval(timer);unlockSound();phase='scoring';scoringView();status(hasTarget(current)?'جارٍ تحليل النطق…':'جارٍ تجهيز التسجيل…');controls();rec.stop()}}
+
+// A/B comparison is optional, reports two genuine engine outputs on the
+// exact same entire recording. It NEVER calls saveAttempt or starts auto-advance.
+function dd125ResetCompare(){if(!$('standard-compare-panel'))return;$('standard-compare-panel').hidden=true;$('standard-compare-panel').open=false;$('standard-compare-status').textContent='';$('standard-compare-result').replaceChildren();}
+function dd125CompareControls(){
+ const panel=$('standard-compare-panel'),button=$('standard-compare');if(!panel||!button)return;
+ let eligible=false;try{eligible=!!recordingURL&&hasTarget(current)&&dd125Standard(germanScoringTarget(current.target)).changes.length>0}catch{}
+ panel.hidden=!eligible;button.disabled=!eligible||phase!=='idle'||!engine||engineLoading;
+}
+async function dd125Compare(){
+ if(phase!=='idle'||!engine||!recordingURL||!hasTarget(current))return;
+ const base=germanScoringTarget(current.target),std=dd125Standard(base);if(!std.changes.length)return;
+ const url=recordingURL;cancelAutoAdvance();cancelSpeech();$('audio').pause();phase='scoring';controls();
+ const out=$('standard-compare-result'),info=$('standard-compare-status');out.replaceChildren();let ctx,scoring=false;
+ try{
+  info.textContent='جارٍ تجهيز التسجيل الكامل نفسه للمقارنة…';
+  const blob=await (await fetch(url)).blob();ctx=new AudioContext();const a=await ctx.decodeAudioData(await blob.arrayBuffer());const samples=await to16k(a);await ctx.close();ctx=null;
+  if(samples.length<1600)throw Error('التسجيل قصير جدًا.');
+  const run=t=>engine.score(samples.slice(),structuredClone(t));scoring=true;
+  info.textContent='جارٍ تقييم التسجيل بالمرجع المعتاد (1/2)…';const first=await run(base);
+  info.textContent='جارٍ تقييم التسجيل بالمرجع المعياري التجريبي (2/2)…';const second=await run(std.target);scoring=false;
+  if(pct(first?.prob)===null||pct(second?.prob)===null||first.words?.length!==base.words.length||second.words?.length!==base.words.length)throw Error('تعذر مطابقة نتائج المقارنة.');
+  const add=(label,value)=>{const row=document.createElement('div');row.className='between';const k=document.createElement('span'),v=document.createElement('strong');k.textContent=label;v.textContent=value;v.dir='ltr';row.append(k,v);out.append(row)};
+  add('الجملة · المعتاد / المعياري',`${pct(first.prob)}% / ${pct(second.prob)}%`);
+  for(const c of std.changes){const score=w=>pct(w?.prob)===null?'—':pct(w.prob)+'%';add(c.word+' · '+c.old+' / '+c.standard,score(first.words[c.wi])+' / '+score(second.words[c.wi]));}
+  info.textContent='هذه مقارنة تشخيصية غير محفوظة. قد تختلف الدرجات لأن معايرة المحرك مبنية على هدفه المعتاد؛ لا يُختار الأعلى ولا تتغير نتيجة التدريب.';
+ }catch(e){if(scoring){engine?.close?.();engine=null;autoAttempted=true;engineText='';engineProgress=null}info.textContent='تعذرت المقارنة: '+String(e.message||e)+' · نتيجتك المحفوظة لم تتغير.';}
+ finally{if(ctx)try{await ctx.close()}catch{}phase='idle';controls();}
+}
+$('standard-compare').onclick=dd125Compare;
+
 $('record').onclick=record;$('retry').onclick=record;$('stop').onclick=stopRecord;$('audio').addEventListener('play',()=>{cancelSpeech();silence()});
 window.addEventListener('pagehide',()=>{cancelSpeech();clearInterval(timer);stream?.getTracks().forEach(t=>t.stop())});
 // The lesson search is only a view filter. It never writes to the training
@@ -1237,7 +1381,7 @@ function renderManager(){
  $('manager-unlock').disabled=managerBusy;$('manager-save-pin').disabled=managerBusy;$('manager-recover').disabled=managerBusy;
  // Hide AND disable the privileged controls. Runtime action guards independently
  // verify the in-memory session, even if a DOM event is dispatched manually.
- for(const id of ['new-profile','add-profile','appearance-role','goal','adaptive','sound','auto-listen','auto-advance','auto-advance-score','auto-advance-seconds','fast-evaluation','ipa-target-corrections','export-pack','export-pending','export-ipa-audit','ipa-export-level','backup','family-export'])$(id).disabled=!allowed;
+ for(const id of ['new-profile','add-profile','appearance-role','goal','adaptive','sound','auto-listen','auto-advance','auto-advance-score','auto-advance-seconds','fast-evaluation','ipa-target-corrections','ipa-standard-variants','export-pack','export-pending','export-ipa-audit','ipa-export-level','backup','family-export'])$(id).disabled=!allowed;
  managerFileButtons();
  spy?.render();
  if(!available&&!managerBusy)managerMessage('حماية الإدارة غير متاحة أو تعذر قراءة رمزها. بقي التدريب والبيانات كما هي؛ لا تمسح بيانات التطبيق.');
@@ -1480,7 +1624,7 @@ function download(name,data,compact=false){const blob=new Blob([JSON.stringify(d
 async function makeLessonExport(items,{audit=false,compress=false,scope='all',allowed=()=>true,onProgress=()=>{}}={}){
  const encoder=new TextEncoder(),count=items.length;
  if(!count)throw Error('لا توجد بطاقات في النطاق المختار.');
- const header=audit?JSON.stringify({format:'deutsch-drill-ipa-audit-v1',scope,count,exportedAt:new Date().toISOString()}).slice(0,-1)+',"lessons":[':'{"format":"deutsch-drill-pack-v1","lessons":[';
+ const header=audit?JSON.stringify({format:'deutsch-drill-ipa-audit-v1',scope,count,appVersion:'V1.26',targetMode:'effective',standardVariants:dd126VariantsOn,lexicalCorrections:dd124TargetsOn,exportedAt:new Date().toISOString()}).slice(0,-1)+',"lessons":[':'{"format":"deutsch-drill-pack-v1","lessons":[';
  let index=0,opened=false,closed=false;
  const stream=new ReadableStream({
   async pull(controller){
@@ -1492,9 +1636,9 @@ async function makeLessonExport(items,{audit=false,compress=false,scope='all',al
     let bytes=0,parts=[];
     while(index<count&&parts.length<24&&bytes<96*1024){
      const x=items[index];
-     // Audit uses the EXACT stored target, not a regenerated pronunciation.
+     // Audit uses the active runtime target; regular lesson exports still use the raw stored card.
      // It excludes translation, reference audio, profiles, attempts and settings.
-     const value=audit?{id:x.id,level:x.level,lesson:x.lesson,title:x.title,text:x.text,ipa:dd124Display(x),storedIPA:x.ipa??'',target:x.target?dd124Target(x.target):null}:x;
+     const value=audit?{id:x.id,level:x.level,lesson:x.lesson,title:x.title,text:x.text,ipa:dd124Display(x),storedIPA:x.ipa??'',target:x.target?germanScoringTarget(x.target):null}:x;
      const json=(index===0?'':',')+JSON.stringify(value);
      parts.push(json);bytes+=json.length;index++;
     }
