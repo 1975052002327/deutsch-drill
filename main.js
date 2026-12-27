@@ -169,8 +169,110 @@ function expandGermanTarget(target){
  return {target:copy,changes};
 }
 
+// V1.24 audited, reversible lexical corrections. Stored targets, card IDs,
+// reference audio and attempt history are NEVER rewritten.
+// BEGIN DD_IPA_REVIEW
+const DD124_IG=new Set("richtig langweilig zwanzig wichtig regelmäßig billig schwierig stressig traurig ständig dreißig tätig selbstständig günstig zweiundzwanzig fünfundvierzig vierzig fünfundzwanzig witzig nötig ewig wahnsinnig riesig gleichzeitig gegenseitig langfristig fünfunddreißig neunzig achtundzwanzig sonnig ruhig hundertzwanzig übrig zweiundsechzig nervig zufällig völlig einig niedrig zuverlässig vierundzwanzig sechsundvierzig vierhundertachtzig neunhundertzwanzig tausendzweihundertfünfzig siebenundzwanzig neununddreißig zweiundvierzig einundfünfzig dreiundsechzig fünfundachtzig vierundneunzig neunhundertvierundachtzig achttausenddreihundertneunundvierzig siebentausendfünfhundertzweiunddreißig zweiundfünfzigtausenddreihunderteinundfünfzig dreißigtausendzweihundertneunzig tausendvierundzwanzig neunundneunzig einundzwanzig dreiundfünfzig lustig neunhundertfünfzig rechtzeitig hundertneunzig zweihundertfünfzig dreiunddreißig vierunddreißig siebenunddreißig großartig fünfzig siebzehnhundertsechsundfünfzig siebzehnhunderteinundneunzig neunundfünfzig neunzehnhundertsechzig neunzehnhundertsechsundsechzig neunzehnhundertzweiundsiebzig windig vielseitig abhängig schmutzig superwichtig zweiunddreißig wolkig fünfundneunzig weiträumig ungeduldig fleißig zornig vorsichtig notwendig auswendig zuständig".split(' '));
+const DD124_KEY='deutsch-drill-v124-lexical-corrections';
+let dd124TargetsOn=true;
+try{dd124TargetsOn=localStorage.getItem(DD124_KEY)!=='off'}catch{}
+function dd124Target(target,enabled=dd124TargetsOn){
+ if(!enabled||target?.format!=='pronunciada-target'||target.version!==1||target.lang!=='de'||!Array.isArray(target.words))return target;
+ let copy=null;
+ for(const [wi,w] of target.words.entries()){
+  if(!w||w.uncertain!==false||w.oov!==false||!validDeSpan(w,target.text)||!Array.isArray(w.syllables)||w.alternatives?.length)continue;
+  const phones=w.syllables.flatMap(s=>s.phones||[]);
+  if(!phones.length||w.syllables.some(s=>!Array.isArray(s.phones)||s.phones.filter(p=>p.nucleus===true).length!==1)||phones.some(p=>typeof p.ipa!=='string'||!Array.isArray(p.alts)))continue;
+  const shape=phones.map(p=>p.ipa).join('|'),word=w.text,lower=word.toLocaleLowerCase('de');
+  let action=null;
+  // Exact lexical spelling and exact old reference shape, not global phoneme replacements.
+  if(lower==='tun'&&shape==='t|j|uː|n'&&w.syllables.length===1)action='tun';
+  else if(word==='Uni'&&shape==='yː|n|iː'&&w.syllables.length===2&&(w.char_span[0]>0||target.text.trim()==='Uni'))action='uni';
+  else if(word==='Lust'&&shape==='l|uː|s|t')action='lust';
+  else if(word==='Bus'&&shape==='b|uː|s')action='bus';
+  else if(word==='Weg'&&shape==='v|ɛ|k'&&(w.char_span[0]>0||target.text.trim()==='Weg'))action='weg';
+  else if(word==='Sommer'&&shape==='s|ɔ|m|ə|ʀ')action='sommer';
+  else if(word==='Sport'&&shape==='ʃ|p|oːɐ|t'&&w.syllables.length===1)action='sport';
+  else if(lower==='vielleicht'&&shape==='f|iː|l|ai|ç|t'&&w.syllables[0].stress===0&&!phones[1].alts.some(a=>a[0]==='ɪ')&&phones[1].alts.length<DE_MAX_ALTS)action='vielleicht';
+  else if(DD124_IG.has(lower)&&phones.length>=2&&phones.at(-2).ipa==='ɪ'&&phones.at(-1).ipa==='k'&&!phones.at(-1).nucleus)action='ig';
+  if(!action)continue;
+  copy??=structuredClone(target);
+  const x=copy.words[wi],ps=x.syllables.flatMap(s=>s.phones);
+  const replace=(p,ipa,alts=[])=>{p.ipa=ipa;p.alts=alts};
+  if(action==='tun')x.syllables[0].phones.splice(1,1);
+  if(action==='uni'){replace(ps[0],'ʊ');replace(ps[2],'i');x.syllables[0].stress=1;x.syllables[1].stress=0}
+  if(action==='lust'||action==='bus')replace(ps[1],'ʊ');
+  if(action==='weg')replace(ps[1],'eː');
+  if(action==='sommer')replace(ps[0],'z',[['s',Math.log(.25)]]);
+  if(action==='sport'){
+   replace(ps[2],'ɔ');const r={...ps[3],ipa:'ʀ',nucleus:false,alts:[['ʁ',Math.log(.5)],['r',Math.log(.5)],['ɾ',Math.log(.5)]]};
+   x.syllables[0].phones.splice(3,0,r);
+  }
+  if(action==='vielleicht')ps[1].alts.push(['ɪ',Math.log(.5)]);
+  if(action==='ig'){const p=ps.at(-1);replace(p,'ç',[['k',Math.log(.5)],...p.alts.filter(a=>a[0]!=='k'&&a[0]!=='ç')].slice(0,DE_MAX_ALTS))}
+ }
+ return copy||target;
+}
+const DD124_DISPLAY=new Map([
+ ['hotel',[['ˈhoːtəl'],'hoˈtɛl']],
+ ['hotels',[['ˈhoːtəls'],'hoˈtɛls']],
+ ['hotelzimmer',[['ˈhoːtəltsˌɪmɐ'],'hoˈtɛlˌtsɪmɐ']],
+ ['der',[['dɛʁ','ˈdɛʁ'],'deːɐ̯']],
+ ['etwas',[['ˈɛtvaːs'],'ˈɛtvas']],
+ ['vor',[['ˈfɔʁ','fɔʁ'],'foːɐ̯']],
+ ['kurs',[['ˈkuːʁs','kuːʁs'],'kʊʁs']],
+ ['wochenende',[['ˈvɔxənəndə'],'ˈvɔxənˌʔɛndə']],
+ ['nächste',[['ˈnɛçstə'],'ˈnɛːçstə']],
+ ['nächsten',[['ˈnɛçstən'],'ˈnɛːçstən']],
+ ['nächstes',[['ˈnɛçstəs'],'ˈnɛːçstəs']],
+ ['nächster',[['ˈnɛçstɐ'],'ˈnɛːçstɐ']],
+
+ ['natürlich',[['naːtˈyːʁlɪç'],'naˈtyːɐ̯lɪç']],
+ ['gehört',[['ɡəhˈœʁt','gəhˈœʁt','ɡəˈhœʁt'],'ɡəˈhøːɐ̯t']],
+ ['dafür',[['daːfˈyːʁ'],'daˈfyːɐ̯']],
+ ['danach',[['danˈax','daˈnax'],'daˈnaːx']],
+ ['werden',[['ˌvɛʁdən','ˈvɛʁdən'],'ˈveːɐ̯dən']],
+ ['vierzehn',[['ˈfiːʁtseːn'],'ˈfɪʁtseːn']],
+ ['viertel',[['ˈfiːʁtəl'],'ˈfɪʁtəl']],
+ ['hallo',[['ˈhaloː'],'haˈloː']],
+ ['büro',[['ˈbyːʁoː'],'byˈʁoː']],
+ ['kaputt',[['ˈkapʊt'],'kaˈpʊt']],
+ ['uni',[['ˈuːniː','ˈuːni','yːˈniː'],'ˈʊni']],
+ ['weg',[['ˈvɛk','vɛk'],'veːk']],
+ ['bus',[['buːs','ˈbuːs'],'bʊs']],
+ ['lust',[['ˈluːst','luːst'],'ˈlʊst']],
+ ['tun',[['ˈtjuːn','tjuːn'],'tuːn']],
+]);
+function dd124Display(item){
+ const original=typeof item?.ipa==='string'?item.ipa:'';
+ if(!item||item.target?.text!==item.text||!Array.isArray(item.target.words))return original;
+ if(!original.trim()){
+  if(item.id==='8b0a4095-4cd8-4586-80ce-fe82f39faaf2'&&item.text==='Mein Schulranzen ist blau.')return 'maɪn ˈʃuːlˌʁantsən ɪst blaʊ';
+  if(item.id==='6a9c5302-047e-4f3d-9ff8-6678fb48ea77'&&item.text==='Ehrenamtliche Schülerpaten')return 'ˈeːʁənˌʔamtlɪçə ˈʃyːlɐˌpaːtən';
+  return original;
+ }
+ const ts=original.trim().split(/\s+/),ws=item.target.words;
+ if(ts.length!==ws.length){
+  // The exact audited card has a split rendering of Wellnesshotel.
+  if(item.id==='nwn-b11-b1-003-00'&&item.text.includes('im Hotel erholen')&&(original.match(/ˈhoːtəl/g)||[]).length===1)return original.replace('ˈhoːtəl','hoˈtɛl');
+  return original;
+ }
+ let changed=false;
+ for(let i=0;i<ws.length;i++){
+  const w=ws[i],lower=w.text.toLocaleLowerCase('de');if(!validDeSpan(w,item.text))continue;
+  const rule=DD124_DISPLAY.get(lower);if(!rule||!rule[0].includes(ts[i]))continue;
+  if(['weg','uni','bus'].includes(lower)&&(w.text!==({weg:'Weg',uni:'Uni',bus:'Bus'})[lower]||(lower!=='bus'&&w.char_span[0]===0&&item.text.trim()!==w.text)))continue;
+  ts[i]=rule[1];changed=true;
+ }
+ return changed?ts.join(' '):original;
+}
+function dd124WordIPA(w){
+ return w.syllables.map(s=>(s.stress===1?'ˈ':s.stress===2?'ˌ':'')+s.phones.map(p=>p.ipa).join('')).join('');
+}
+// END DD_IPA_REVIEW
+
 function germanScoringTarget(target){
- try{return expandGermanTarget(target).target}catch(e){console.warn('Natural pronunciation reference not expanded; using stored reference',e);return target}
+ try{return expandGermanTarget(dd124Target(target)).target}catch(e){console.warn('Natural pronunciation reference not expanded; using stored reference',e);return target}
 }
 
 
@@ -835,13 +937,37 @@ function renderWords(attempt){
  for(const w of unique){const b=document.createElement('button');b.textContent=w.text+' 🔊';b.dir='ltr';b.onclick=()=>speak(w.text,3);$('focus-words').append(b)}
  $('focus').hidden=!unique.length;
 }
+function renderIPAReference(){
+ const panel=$('ipa-engine-details');panel.hidden=!hasTarget(current);
+ if(panel.hidden||!panel.open)return;
+ try{
+  const t=germanScoringTarget(current.target);
+  $('ipa-engine-value').textContent='['+t.words.map(dd124WordIPA).join(' ')+']';
+  const lines=[];
+  for(const w of t.words){
+   const ps=w.syllables.flatMap(s=>s.phones),alts=ps.filter(p=>p.alts.length).map(p=>p.ipa+' → '+p.alts.map(a=>a[0]||'∅').join(' / '));
+   if(alts.length)lines.push(w.text+': '+alts.join(' · '));
+  }
+  $('ipa-engine-alternatives').textContent=lines.join('\n')||'—';
+ }catch{$('ipa-engine-value').textContent='تعذر عرض المرجع.';$('ipa-engine-alternatives').textContent=''}
+}
+$('ipa-engine-details').addEventListener('toggle',renderIPAReference);
+$('ipa-target-corrections').checked=dd124TargetsOn;
+$('ipa-target-corrections').onchange=()=>{
+ if(!requireManager()||phase!=='idle'){$('ipa-target-corrections').checked=dd124TargetsOn;return}
+ const requested=$('ipa-target-corrections').checked;
+ try{localStorage.setItem(DD124_KEY,requested?'on':'off');dd124TargetsOn=requested}
+ catch{$('ipa-target-corrections').checked=dd124TargetsOn;return}
+ $('ipa-target-status').textContent=dd124TargetsOn?'التصحيحات الموثقة مفعّلة للمحاولات الجديدة.':'يُستخدم هدف V1.23 السابق في المحاولات الجديدة.';
+ renderIPAReference();
+};
 function render(){
  resultShown=false;animation++;cancelSpeech();silence();clearAudio();statusAt('prompt');$('timing-details').hidden=true;
  const g=group(),idx=g.items.findIndex(x=>x.id===current.id);
  $('level').textContent=current.level;$('position').textContent=`الجملة ${idx+1} من ${g.items.length}`;$('lesson-name').textContent=displayTitle(g);
  $('jump-label').textContent='رقم الجملة (من '+g.items.length+')';
  $('jump-number').value=String(idx+1);clearJumpError();
- $('de').textContent=current.text;$('ipa').textContent=current.ipa?'['+current.ipa+']':'';$('ar').textContent=current.ar;
+ $('de').textContent=current.text;const learningIPA=dd124Display(current);$('ipa').textContent=learningIPA?'['+learningIPA+']':'';$('ar').textContent=current.ar;renderIPAReference();
  $('unprepared').hidden=hasTarget(current);$('reward').hidden=true;
  const h=hist();lastReached=false;lastAttemptGoal=goalFor();gauge(h.at(-1)?.score??null);renderWords(h.at(-1));
  status(!hasTarget(current)?'تدرب بالاستماع والتسجيل؛ لا توجد درجة قبل تجهيز الهدف الفونيمي.':'');
@@ -1111,7 +1237,7 @@ function renderManager(){
  $('manager-unlock').disabled=managerBusy;$('manager-save-pin').disabled=managerBusy;$('manager-recover').disabled=managerBusy;
  // Hide AND disable the privileged controls. Runtime action guards independently
  // verify the in-memory session, even if a DOM event is dispatched manually.
- for(const id of ['new-profile','add-profile','appearance-role','goal','adaptive','sound','auto-listen','auto-advance','auto-advance-score','auto-advance-seconds','fast-evaluation','export-pack','export-pending','export-ipa-audit','ipa-export-level','backup','family-export'])$(id).disabled=!allowed;
+ for(const id of ['new-profile','add-profile','appearance-role','goal','adaptive','sound','auto-listen','auto-advance','auto-advance-score','auto-advance-seconds','fast-evaluation','ipa-target-corrections','export-pack','export-pending','export-ipa-audit','ipa-export-level','backup','family-export'])$(id).disabled=!allowed;
  managerFileButtons();
  spy?.render();
  if(!available&&!managerBusy)managerMessage('حماية الإدارة غير متاحة أو تعذر قراءة رمزها. بقي التدريب والبيانات كما هي؛ لا تمسح بيانات التطبيق.');
@@ -1368,7 +1494,7 @@ async function makeLessonExport(items,{audit=false,compress=false,scope='all',al
      const x=items[index];
      // Audit uses the EXACT stored target, not a regenerated pronunciation.
      // It excludes translation, reference audio, profiles, attempts and settings.
-     const value=audit?{id:x.id,level:x.level,lesson:x.lesson,title:x.title,text:x.text,ipa:x.ipa??'',target:x.target??null}:x;
+     const value=audit?{id:x.id,level:x.level,lesson:x.lesson,title:x.title,text:x.text,ipa:dd124Display(x),storedIPA:x.ipa??'',target:x.target?dd124Target(x.target):null}:x;
      const json=(index===0?'':',')+JSON.stringify(value);
      parts.push(json);bytes+=json.length;index++;
     }
