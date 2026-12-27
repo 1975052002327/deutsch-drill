@@ -174,10 +174,38 @@ function germanScoringTarget(target){
 }
 
 
+// Only trim extremely quiet edge frames. Do not remove internal pauses,
+// change sample rate, denoise or normalize. Keep 350 ms safety on each edge.
+// Extremely quiet recordings and all-silent recordings go through unchanged.
+function prepareEvaluationAudio(samples, enabled=true){
+ const original=samples.length,unchanged={samples,original,removed:0,leading:0,trailing:0};
+ if(!enabled||original<24000)return unchanged;
+ let peak=0;for(let i=0;i<original;i++){const a=Math.abs(samples[i]);if(!Number.isFinite(a))return unchanged;if(a>peak)peak=a}
+ if(peak<.015)return unchanged;
+ const frame=320,guard=5600,minRemoved=9600;
+ // An edge frame has to be quiet both absolutely and relative to the original signal.
+ const limit=Math.min(.002,.012*peak),rmsLimit=limit*.45;
+ const quiet=(a,b)=>{let energy=0;for(let j=a;j<b;j++){const v=samples[j];if(Math.abs(v)>limit)return false;energy+=v*v}return energy<=(b-a)*rmsLimit*rmsLimit};
+ let left=0,right=original;
+ while(left+frame<=original&&quiet(left,left+frame))left+=frame;
+ while(right-frame>=left&&quiet(right-frame,right))right-=frame;
+ if(right<=left)return unchanged;
+ const a=Math.max(0,left-guard),b=Math.min(original,right+guard);
+ const removed=a+original-b;
+ if(b-a<16000||removed<minRemoved)return unchanged;
+ return {samples:samples.slice(a,b),original,removed,leading:a,trailing:original-b};
+}
+
 const $=id=>document.getElementById(id);
 async function boot(){
 const LEVELS=['A1.1','A1.2','A2.1','A2.2','B1.1','B1.2'];
 const KEY='drill-v13';
+// V1.19: a reversible, device-wide scoring preparation preference only.
+const FAST_EVAL_KEY='deutsch-drill-v119-fast-evaluation';
+let fastEvaluation=true;
+try{fastEvaluation=localStorage.getItem(FAST_EVAL_KEY)!=='off'}catch{}
+function renderFastEvaluation(){const el=$('fast-evaluation');if(el)el.checked=fastEvaluation}
+
 const clamp=(n,min,max)=>Math.min(max,Math.max(min,n));
 const pct=n=>Number.isFinite(n)?clamp(Math.round(n*100),0,100):null;
 const color=n=>n==null?'#aab9cf':n<50?'#f87171':n<70?'#fb923c':n<80?'#facc15':n<90?'#86efac':'#4ade80';
@@ -686,7 +714,7 @@ $('appearance-role').onchange=async()=>{
 };
 
 function renderProfiles(){const el=$('profile');el.replaceChildren();for(const p of state.profiles){const o=document.createElement('option');o.value=p.id;o.textContent=p.name;el.append(o)}el.value=state.active}
-function renderSettings(){renderAppearance();const p=profile(),prefs=advancePrefs(p);$('goal').value=p.goal;$('adaptive').checked=p.adaptive;$('sound').checked=p.sound;$('speed').value=p.speed;$('repeats').value=p.repeats;$('auto-listen').checked=p.autoListen!==false;$('auto-advance').checked=prefs.autoAdvance;$('auto-advance-score').value=prefs.autoAdvanceScore;$('auto-advance-seconds').value=prefs.autoAdvanceSeconds}
+function renderSettings(){renderAppearance();const p=profile(),prefs=advancePrefs(p);$('goal').value=p.goal;$('adaptive').checked=p.adaptive;$('sound').checked=p.sound;$('speed').value=p.speed;$('repeats').value=p.repeats;$('auto-listen').checked=p.autoListen!==false;$('auto-advance').checked=prefs.autoAdvance;$('auto-advance-score').value=prefs.autoAdvanceScore;$('auto-advance-seconds').value=prefs.autoAdvanceSeconds;renderFastEvaluation()}
 function showTab(tab){if(phase!=='idle')return;if(activeTab==='settings'&&tab!=='settings')lockManager(true);cancelSpeech();activeTab=tab;for(const t of ['practice','library','settings']){$(t).hidden=t!==tab;$('tab-'+t).classList.toggle('active',t===tab)}if(tab==='library'){renderLibrary();scrollPanel('library')}if(tab==='settings'){renderSettings();renderManager();scrollPanel('settings')}controls();if(tab==='practice')scrollPanel('prompt-panel');scheduleAutoEngine()}
 // Wait for the matching human recording (if any). Never play a stale card
 // or interrupt a manual listen, recording, tab change, or profile change.
@@ -864,7 +892,7 @@ async function createTrainingEngine(onProgress,automatic=false){
   }
  }else if(automatic)throw Error('Background worker unavailable');
  const direct=await createScorer({lang:'de',threads:1,onProgress});
- return {background:false,score:(samples,target)=>direct.score(samples,target),close:()=>{try{direct.dispose?.()}catch{}}};
+ return {background:false,score:(samples,target)=>direct.score(samples,target),close:()=>{try{if(typeof direct.free==='function')direct.free();else direct.dispose?.()}catch{}}};
 }
 function renderEngineState(){
  const progress=$('engine-progress');
@@ -925,13 +953,26 @@ async function record(){
     if(!scored){status('تم التسجيل. استمع إلى نطقك وقارنه بالصوت المرجعي؛ لا توجد درجة لهذه الجملة بعد.');return}
     ctx=new AudioContext();const a=await ctx.decodeAudioData(await blob.arrayBuffer());const samples=await to16k(a);await ctx.close();ctx=null;if(samples.length<1600)throw Error('التسجيل قصير جدًا.');
     let peak=0;for(let j=0;j<samples.length;j++)peak=Math.max(peak,Math.abs(samples[j]));if(peak<.001)throw Error('لم يظهر صوت واضح في التسجيل.');
-    decodeEnd=performance.now();scoringNow=true;const scoringTarget=germanScoringTarget(item.target);const r=await engine.score(samples,engine.background?scoringTarget:structuredClone(scoringTarget));scoringNow=false;scoreEnd=performance.now();clearInterval(refreshTimer);const n=pct(r.prob);if(n===null)throw Error('نتيجة غير صالحة');
+    const prepared=prepareEvaluationAudio(samples,fastEvaluation);
+    const originalSeconds=prepared.original/16000,removedSeconds=prepared.removed/16000,analysisSeconds=originalSeconds-removedSeconds,fastWasEnabled=fastEvaluation;
+    const scoringTarget=germanScoringTarget(item.target);
+    decodeEnd=performance.now();scoringNow=true;
+    const runScore=audio=>engine.score(audio,engine.background?scoringTarget:structuredClone(scoringTarget));
+    let r=await runScore(prepared.samples),fullCheck=false;
+    // Edge trimming may affect forced alignment. For a weak or incomplete
+    // shortened evaluation, keep the full-recording evaluation instead.
+    // The full sample buffer is still available: trimming creates a copy.
+    if(prepared.removed>0&&(!Number.isFinite(r?.prob)||r.prob<.70||r.completeness!==1||!Array.isArray(r.words)||r.words.some(w=>w.omitted))){
+     fullCheck=true;
+     r=await runScore(samples);
+    }
+    scoringNow=false;scoreEnd=performance.now();clearInterval(refreshTimer);const n=pct(r.prob);if(n===null)throw Error('نتيجة غير صالحة');
     const words=(Array.isArray(r.words)?r.words:[]).map(w=>({text:str(w.text,100),score:pct(w.prob),omitted:!!w.omitted,phones:(Array.isArray(w.phones)?w.phones:[]).map(p=>({ipa:str(p.ipa,30),score:pct(p.prob)}))}));
     const attempt={score:n,goal,date:new Date().toISOString(),completeness:pct(r.completeness),words};
     // Save before animation, so an interrupted animation cannot lose a completed result.
     const saved=await saveAttempt(who,item.id,attempt);if(saved)(who.history[item.id]??=[]).push(attempt);saveEnd=performance.now();lastReached=saved&&n>=goal;lastAttemptGoal=goal;
     gauge(0);scoringView();renderWords(attempt);await animateScore(n,goal);const elapsed=((performance.now()-begin)/1000).toFixed(1);
-    $('timing-details').hidden=false;$('timing-breakdown').textContent='تجهيز الصوت: '+((decodeEnd-begin)/1000).toFixed(1)+' ث · تحليل المحرك: '+((scoreEnd-decodeEnd)/1000).toFixed(1)+' ث · حفظ النتيجة: '+((saveEnd-scoreEnd)/1000).toFixed(1)+' ث · عرض النتيجة: '+((performance.now()-saveEnd)/1000).toFixed(1)+' ث';
+    $('timing-details').hidden=false;$('timing-breakdown').textContent='تجهيز الصوت: '+((decodeEnd-begin)/1000).toFixed(1)+' ث · تحليل المحرك: '+((scoreEnd-decodeEnd)/1000).toFixed(1)+' ث · حفظ النتيجة: '+((saveEnd-scoreEnd)/1000).toFixed(1)+' ث · عرض النتيجة: '+((performance.now()-saveEnd)/1000).toFixed(1)+' ث'+' · مدة التسجيل: '+originalSeconds.toFixed(1)+' ث'+(fullCheck?' · تحليل أولي: '+analysisSeconds.toFixed(1)+' ث؛ ثم إعادة تقييم التسجيل الكامل احتياطيًا لنتيجة ضعيفة أو غير مكتملة.':' · مدة الصوت المحلّل: '+analysisSeconds.toFixed(1)+' ث'+(removedSeconds>0?' · صمت الأطراف المستبعد: '+removedSeconds.toFixed(1)+' ث':fastWasEnabled?' · لم يُستبعد صمت من الأطراف.':' · التقييم الكامل دون اختصار.'));
     status((n>=who.goal?'حققت الهدف النهائي!':n>=goal?'حققت الهدف المرحلي!':'أعد المحاولة بهدوء.')+' · '+elapsed+' ثانية'+(saved?'':' · تعذر حفظ النتيجة'));
     if(saved)advanceScore=n;
    }catch(e){const message=String(e.message||e);if(scoringNow){engine?.close?.();engine=null;engineText='';engineProgress=null;autoAttempted=true}status(/bad_alloc|out of memory|memory access/i.test(message)?'لم يكتمل التقييم بسبب ذاكرة المحرك، وليس مستوى نطقك. يمكنك سماع تسجيلك؛ أعد تحميل المحرك وحاول لاحقًا.':'لم يكتمل التقييم: '+message)}finally{clearInterval(refreshTimer);if(ctx)try{await ctx.close()}catch{}rec=null;phase='idle';controls();if(advanceScore!==null)startAutoAdvance(advanceScore,who,item)}
@@ -1035,7 +1076,8 @@ function managerResetFiles(){
 }
 function managerFileButtons(){
  const locked=!managerAccess()||managerFileBusy||engineLoading;
- for(const id of ['family-export','export-pack','export-pending','backup'])$(id).disabled=locked;
+ for(const id of ['family-export','export-pack','export-pending','backup','release-model-memory','clear-model-cache'])$(id).disabled=locked;
+ if(customBusy||phase!=='idle')for(const id of ['release-model-memory','clear-model-cache'])$(id).disabled=true;
  for(const id of ['import-pack','restore'])$(id).disabled=locked;
  $('import-confirm').disabled=locked||!$('import-pack').files?.length;
  $('restore-confirm').disabled=locked||!$('restore').files?.length;
@@ -1060,7 +1102,7 @@ function renderManager(){
  $('manager-unlock').disabled=managerBusy;$('manager-save-pin').disabled=managerBusy;$('manager-recover').disabled=managerBusy;
  // Hide AND disable the privileged controls. Runtime action guards independently
  // verify the in-memory session, even if a DOM event is dispatched manually.
- for(const id of ['new-profile','add-profile','appearance-role','goal','adaptive','sound','auto-listen','auto-advance','auto-advance-score','auto-advance-seconds','export-pack','export-pending','backup','family-export'])$(id).disabled=!allowed;
+ for(const id of ['new-profile','add-profile','appearance-role','goal','adaptive','sound','auto-listen','auto-advance','auto-advance-score','auto-advance-seconds','fast-evaluation','export-pack','export-pending','backup','family-export'])$(id).disabled=!allowed;
  managerFileButtons();
  if(!available&&!managerBusy)managerMessage('حماية الإدارة غير متاحة أو تعذر قراءة رمزها. بقي التدريب والبيانات كما هي؛ لا تمسح بيانات التطبيق.');
 }
@@ -1148,6 +1190,53 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)lockManager
 window.addEventListener('pagehide',()=>lockManager(false));
 window.addEventListener('pageshow',event=>{if(event.persisted)lockManager(false)});
 window.addEventListener('storage',event=>{if(event.key===MANAGER_KEY||event.key===null)lockManager(false)});
+// V1.20 maintenance: manage only the loaded scorer and its two known
+// cached downloads. Never delete IndexedDB, localStorage, app-shell caches,
+// service workers or stored audio. Settings/admin guards are independent.
+function memoryMaintenanceAllowed(){
+ return requireManager()&&phase==='idle'&&!engineLoading&&!managerFileBusy&&!customBusy;
+}
+function releaseModelMemory(){
+ if(!memoryMaintenanceAllowed())return;
+ const loaded=!!engine;
+ releaseEngineForFiles();controls();managerFileButtons();
+ $('memory-status').textContent=loaded?'تم إغلاق المحرك وتحرير موارده. سيُجهّز مجددًا عند العودة إلى التدريب.':'المحرك غير محمّل الآن؛ لا يوجد محرك لتحريره. سيُجهّز عند العودة إلى التدريب.';
+}
+const MODEL_CACHE='pronunciada-1';
+const KNOWN_MODEL_DOWNLOADS=new Set([
+ 'https://huggingface.co/spaces/kimitonatsu/pronunciada/resolve/main/models/model.onnx',
+ 'https://huggingface.co/spaces/kimitonatsu/pronunciada/resolve/main/models/pronunciada-de.bin'
+]);
+async function clearModelCache(){
+ if(!memoryMaintenanceAllowed())return;
+ if(typeof globalThis.caches==='undefined'){ $('memory-status').textContent='إدارة كاش التحميل غير متاحة في هذا المتصفح.';return }
+ if(!confirm('حذف تنزيلات محرك النطق المحفوظة فقط؟ قد تحتاج إلى اتصال بالإنترنت وإعادة تنزيل نحو 60 ميغابايت أو أكثر. لن تُحذف البطاقات أو التسجيلات أو النتائج أو حسابات المتدربين.'))return;
+ if(!memoryMaintenanceAllowed())return;
+ if(navigator.onLine===false){$('memory-status').textContent='أنت دون اتصال بالإنترنت. أبقِ ملفات المحرك حتى يتاح تنزيلها مجددًا.';return}
+ managerFileBusy=true;managerFileButtons();$('app-content').inert=true;
+ let deleted=0;
+ try{
+  $('memory-status').textContent='جارٍ فحص كاش تحميل المحرك…';
+  // Never create a cache merely to inspect it if the engine has not cached files.
+  const names=await caches.keys();
+  if(!requireManager())throw Error('أُقفلت الإدارة قبل التنظيف.');
+  if(!names.includes(MODEL_CACHE)){$('memory-status').textContent='لم يُعثر على كاش التنزيل المعروف للمحرك. لم تُحذف أي بيانات.';return}
+  const cache=await caches.open(MODEL_CACHE);
+  const requests=(await cache.keys()).filter(req=>KNOWN_MODEL_DOWNLOADS.has(req.url));
+  if(!requireManager())throw Error('أُقفلت الإدارة قبل التنظيف.');
+  if(!requests.length){$('memory-status').textContent='لم تُعثر على ملفات النموذج والألمانية المعروفة في الكاش. لم تُحذف أي بيانات.';return}
+  releaseEngineForFiles();
+  for(const req of requests){
+   if(!requireManager())throw Error('أُقفلت الإدارة أثناء التنظيف.');
+   if(await cache.delete(req))deleted++;
+  }
+  $('memory-status').textContent='تم حذف '+deleted+' من ملفات تنزيل المحرك المعروفة. عند العودة إلى التدريب سيُجهّز المحرك مجددًا، وقد يلزم تنزيل الملفات المحذوفة. بيانات التدريب محفوظة.';
+ }catch(e){$('memory-status').textContent='توقف تنظيف الكاش: '+String(e?.message||e)+' · ملفات المحرك المحذوفة: '+deleted+'. لم تُمس بيانات التدريب.'}
+ finally{managerFileBusy=false;$('app-content').inert=false;controls();managerFileButtons();scheduleAutoEngine()}
+}
+$('release-model-memory').onclick=releaseModelMemory;
+$('clear-model-cache').onclick=clearModelCache;
+
 // File selection alone performs no import. A file chooser may temporarily
 // background Android; the pending file is retained, but requires fresh PIN
 // unlock and a separate explicit confirmation if management was relocked.
@@ -1182,6 +1271,14 @@ async function updateSettings(event){
  const saving=save();renderSettings();controls();const saved=await saving;if(!saved)settingsStatus('تعذر حفظ الإعدادات.');
 }
 for(const id of ['goal','adaptive','sound','auto-listen','auto-advance','auto-advance-score','auto-advance-seconds','speed','repeats'])$(id).onchange=updateSettings;
+$('fast-evaluation').onchange=()=>{
+ if(!requireManager()||phase!=='idle'){renderFastEvaluation();return}
+ const requested=$('fast-evaluation').checked;
+ try{localStorage.setItem(FAST_EVAL_KEY,requested?'on':'off');fastEvaluation=requested;$('fast-evaluation-status').textContent=requested?'تم تفعيل التسريع المحافظ على هذا الجهاز.':'تمت العودة إلى تقييم التسجيل الكامل.'}
+ catch(e){$('fast-evaluation-status').textContent='تعذر حفظ خيار التسريع؛ بقي الإعداد السابق.'}
+ renderFastEvaluation();
+};
+
 // These word targets are prepared with the same Pronunciada German reference
 // generator. Only ordinary words with fully known pronunciations are combined.
 // Numbers, abbreviations, unsupported words and punctuation stay ungraded.
