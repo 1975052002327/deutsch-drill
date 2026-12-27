@@ -723,7 +723,10 @@ function listenOnArrival(ready,who,item){
  const token=speechToken,request=referenceRequest;
  Promise.resolve(ready).then(()=>{
   if(token!==speechToken||request!==referenceRequest||who!==profile()||item!==current||who.autoListen===false||activeTab!=='practice'||phase!=='idle'||document.hidden||speechPlaying||!$('audio').paused)return;
-  if(reference)playReference(1,true);else speak(item.text,1,true);
+  // V1.21: automatic arrival uses the active learner's repetition preference,
+  // exactly as the manual Listen button does.
+  const count=[1,2,3,5].includes(Number(who.repeats))?Number(who.repeats):1;
+  if(reference)playReference(count,true);else speak(item.text,count,true);
  }).catch(()=>{});
 }
 function choose(x){
