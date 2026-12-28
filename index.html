@@ -49,6 +49,14 @@ body.practice-dock-visible #inline-listen,body.practice-dock-visible #inline-rec
 .dock-recording{display:flex;align-items:center;justify-content:center;gap:8px;flex:0 0 auto;min-width:0;color:#ffadba;font-size:14px;font-weight:650;white-space:nowrap}
 .dock-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#ff657e;flex:none}
 #dock-time{font-variant-numeric:tabular-nums;direction:ltr}
+/* V1.28 microphone cue: both text and color, including light themes. */
+#dock-mic-wait .dock-recording{color:var(--score-mid,#ffb36b);white-space:normal;flex:1;justify-content:flex-start;line-height:1.3}
+#dock-mic-wait .dock-dot{background:var(--score-mid,#ffb36b)}
+#dock-cancel-mic{flex:0 0 auto;min-width:76px}
+#dock-recording .dock-recording{color:var(--score-high,#68ec98)}
+#dock-recording .dock-dot{background:var(--score-high,#68ec98)}
+#status[data-mic-state=wait]{color:var(--score-mid,#ffb36b);font-weight:650}
+#status[data-mic-state=ready]{color:var(--score-high,#68ec98);font-weight:650}
 #dock-wait{min-height:44px;display:flex;align-items:center;justify-content:center;gap:8px;color:#ffd98b;text-align:center;font-size:15px}
 #dock-message{color:#ffd98b;text-align:center;font-size:13px;margin:0 0 6px;overflow-wrap:anywhere}
 #dock-after>button{font-size:14px}
@@ -152,7 +160,7 @@ input[type=checkbox],input[type=range]{box-shadow:none}
 <p id="boot-status" class="notice" role="status">جارٍ فتح بيانات التطبيق والتحقق منها…</p>
 <p id="storage-error" class="notice" role="alert" hidden></p>
 <div id="app-content" hidden>
-<header><div><div class="brand" dir="ltr">DEUTSCH DRILL</div><h1><span id="active-name">Ramadan</span> <span class="version">V1.27</span></h1></div><div class="profile"><select id="profile" aria-label="المتدرب"></select></div></header>
+<header><div><div class="brand" dir="ltr">DEUTSCH DRILL</div><h1><span id="active-name">Ramadan</span> <span class="version">V1.28</span></h1></div><div class="profile"><select id="profile" aria-label="المتدرب"></select></div></header>
 <nav aria-label="التنقل"><button class="active" id="tab-practice">التدريب</button><button id="tab-library">المكتبة</button><button id="tab-settings">الإعدادات</button></nav>
 <p id="spy-disclosure" class="notice" role="status" hidden></p>
 <section id="practice">
@@ -211,8 +219,12 @@ input[type=checkbox],input[type=range]{box-shadow:none}
 <div id="dock-playing" class="dock-row" hidden>
 <button id="dock-stop-sound" type="button">■ إيقاف الصوت</button>
 </div>
+<div id="dock-mic-wait" class="dock-row" hidden>
+<div class="dock-recording"><span class="dock-dot" aria-hidden="true"></span><span id="dock-mic-state" role="status" aria-live="polite">جارٍ فتح الميكروفون…</span></div>
+<button id="dock-cancel-mic" type="button" class="ghost">إلغاء</button>
+</div>
 <div id="dock-recording" class="dock-row" hidden>
-<div class="dock-recording"><span class="dock-dot" aria-hidden="true"></span><span>تسجيل</span><span id="dock-time" role="timer" aria-live="off">00:00</span></div>
+<div class="dock-recording"><span class="dock-dot" aria-hidden="true"></span><span>تحدث الآن</span><span id="dock-time" role="timer" aria-live="off">00:00</span></div>
 <button id="dock-stop" type="button" class="primary dock-wide">■ إيقاف وتقييم</button>
 </div>
 <div id="dock-wait" role="status" hidden></div>
@@ -323,7 +335,7 @@ input[type=checkbox],input[type=range]{box-shadow:none}
   </div>
 </div>
 
-<div class="panel stack"><h2>حزمة تأسيس العائلة</h2><p id="engine-import-wait" class="notice" hidden>انتظر انتهاء تجهيز المحرك قبل استيراد الملفات أو تصديرها.</p><p class="muted">انقل الدروس والأهداف الفونيمية والمقاطع البشرية الموجودة على هذا الهاتف دون ملفات المتدربين أو نتائجهم أو رمز الإدارة.</p><button id="family-export">إنشاء حزمة تأسيس للبنات</button><p id="family-status" class="muted" role="status"></p></div><div class="panel stack"><h2>تثبيت Deutsch Drill</h2><div class="row tight" style="align-items:center"><img id="install-icon" alt="" width="52" height="52" style="flex:0 0 52px;border-radius:12px" hidden><div style="flex:1"><strong>Deutsch Drill – Ramadan</strong><p id="install-status" class="muted" role="status">يمكنك تثبيت التطبيق على الشاشة الرئيسية.</p></div></div><button id="install-app" class="primary">تثبيت التطبيق على الهاتف</button><p id="offline-status" class="muted">تحتاج الجلسة الأولى إلى الإنترنت لتحميل الواجهة ومحرك النطق.</p></div>
+<div class="panel stack"><h2>حزمة تأسيس العائلة</h2><p id="engine-import-wait" class="notice" hidden>انتظر انتهاء تجهيز المحرك قبل استيراد الملفات أو تصديرها.</p><p class="muted">انقل كل الدروس والأهداف الفونيمية والمقاطع البشرية الموجودة على هذا الجهاز في ملف واحد إلى كمبيوتر أو هاتف أو جهاز لوحي، دون ملفات المتدربين أو نتائجهم أو رمز الإدارة.</p><button id="family-export">إنشاء حزمة تأسيس العائلة (ملف واحد)</button><p id="family-status" class="muted" role="status"></p></div><div class="panel stack"><h2>تثبيت Deutsch Drill</h2><div class="row tight" style="align-items:center"><img id="install-icon" alt="" width="52" height="52" style="flex:0 0 52px;border-radius:12px" hidden><div style="flex:1"><strong>Deutsch Drill – Ramadan</strong><p id="install-status" class="muted" role="status">يمكنك تثبيت التطبيق على الشاشة الرئيسية.</p></div></div><button id="install-app" class="primary">تثبيت التطبيق على الهاتف</button><p id="offline-status" class="muted">تحتاج الجلسة الأولى إلى الإنترنت لتحميل الواجهة ومحرك النطق.</p></div>
 <div class="panel stack"><h2>المتدربون</h2><label>اسم متدرب جديد<input id="new-profile" maxlength="40" placeholder="الاسم"></label><button id="add-profile">إضافة متدرب</button><p class="muted">تحفظ الأسماء والنتائج على هذا الجهاز، ولا ترسل التسجيلات.</p><label>هوية مظهر المتدرب الحالي (إذا اختلف اسمه)<select id="appearance-role"><option value="auto">تلقائي حسب الاسم</option><option value="adult">واجهة الأب / عامة</option><option value="shams">شمس</option><option value="roua">رؤى</option><option value="nada">ندى</option></select></label><p class="muted" id="appearance-role-status" role="status"></p></div>
 <div class="panel stack"><h2>إعدادات التدريب</h2><label>الهدف النهائي (%) <input id="goal" type="number" min="50" max="100" step="1" value="90"></label><label class="check"><input id="adaptive" type="checkbox"> أهداف مرحلية حسب أفضل محاولة سابقة</label><label class="check"><input id="sound" type="checkbox" checked> المؤثرات الصوتية</label><p class="muted">الأهداف المرحلية تساعد على التدرج، لكن إتقان الدرس يبقى مرتبطًا بالهدف النهائي.</p>
 <h3>مراجعة IPA والأهداف الفونيمية</h3><label class="check"><input id="ipa-target-corrections" type="checkbox" checked> تفعيل تصحيحات الأهداف الموثقة (V1.24)</label><p class="muted">تصحيح كلمات محددة تم التحقق منها، مع الحفاظ على البدائل الصحيحة. النتائج السابقة محفوظة دون تغيير؛ قد تختلف نتيجة محاولة جديدة لهذه الكلمات. أوقف هذا الخيار لتعطيل تصحيحات V1.24 فقط؛ يبقى الترميز التعليمي المصحح ظاهرًا، وتخضع الإضافات الجديدة للخيار المستقل أدناه.</p><p id="ipa-target-status" class="muted" role="status"></p><label class="check"><input id="ipa-standard-variants" type="checkbox" checked> البدائل الصوتية المعيارية والإقليمية الموثوقة (V1.26) · لجميع المتدربين</label><p class="muted">تُطبّق بحسب الكلمة والسياق على المحاولات الجديدة فقط. أوقف هذا الخيار لإلغاء إضافات V1.26 دون المساس بالقواعد السابقة أو النتائج المحفوظة.</p><p id="ipa-variants-status" class="muted" role="status"></p><h3>سرعة تقييم النطق</h3>

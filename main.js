@@ -734,6 +734,10 @@ let current=all().find(x=>x.id===profile().position)||builtins[0];
 let libraryLevel=current.level,phase='idle',engine=null,rec=null,stream=null,timer=null,started=0,recordingURL=null,activeTab='practice',speechToken=0,fx=null,animation=0,showSummary=false;
 // Presentation-only state: deliberately not included in the persistent data.
 let speechPlaying=false,resultShown=false;
+// V1.28: in-memory mic preparation only. Capture starts before the green cue.
+const MIC_WARMUP_MS=1000,MIC_START_TIMEOUT_MS=12000;
+let micAttempt=null;
+function micPreparing(){return phase==='starting'||phase==='warming'}
 let advancePending=null,advanceInterval=null;
 // A countdown exists only for a newly scored, successfully saved attempt.
 // It cannot be resumed by reloading, viewing old results, or switching trainees.
@@ -786,7 +790,7 @@ const point=(n,r)=>[150-r*Math.cos(n*Math.PI/100),145-r*Math.sin(n*Math.PI/100)]
 for(let n=0;n<100;n+=2){const p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('d',`M${point(n,120)} A120 120 0 0 1 ${point(n+2,120)}`);p.setAttribute('stroke',color(n));p.setAttribute('stroke-width',20);p.setAttribute('fill','none');$('arcs').append(p)}
 function gauge(n){$('score').textContent=n==null?'—':n+'%';$('score').style.fill=scoreInk(n);const p=n==null?[150,145]:point(n,100);$('needle').setAttribute('x2',p[0]);$('needle').setAttribute('y2',p[1])}
 function status(s){
- $('status').textContent=s;
+ $('status').textContent=s;$('status').dataset.micState=micPreparing()?'wait':phase==='recording'?'ready':'';
  if(phase==='recording')updateDockTime();
  else renderDock();
 }
@@ -952,7 +956,7 @@ function controls(){
  $('load').textContent=engine?'✓ المحرك جاهز':engineLoading?'جارٍ تحميل المحرك…':'تحميل المحرك';
  $('custom-add').disabled=customBusy||engineLoading;
  renderEngineState();
- renderReference();$('listen-stop').disabled=!idle;$('busy').hidden=!['scoring','starting'].includes(phase);
+ renderReference();$('listen-stop').disabled=!idle;$('busy').hidden=!['scoring','starting','warming'].includes(phase);
  $('prev').disabled=!idle||idx===0;
  // An achieved final goal or explicitly reached interim goal unlocks Weiter, including lesson end.
  const unlocked=attained(current)||lastReached||(profile().adaptive&&h.some(a=>a.goal!==null&&Number.isFinite(a.goal)&&a.score>=a.goal));
@@ -988,8 +992,8 @@ function renderDock(){
  // Past results remain accessible via the original result panel. If the
  // learner already attained a goal, also offer Next from the quick toolbar.
  const after=resultShown||!$('next').disabled;
- const mode=phase==='recording'?'recording':phase!=='idle'?'wait':speechPlaying?'playing':after?'after':'idle';
- for(const name of ['idle','playing','recording','wait','after'])$('dock-'+name).hidden=name!==mode;
+ const mode=phase==='recording'?'recording':micPreparing()?'mic-wait':phase!=='idle'?'wait':speechPlaying?'playing':after?'after':'idle';
+ for(const name of ['idle','playing','recording','mic-wait','wait','after'])$('dock-'+name).hidden=name!==mode;
  $('dock-listen').disabled=$('listen').disabled;
  $('dock-listen-again').disabled=$('listen').disabled;
  $('dock-record').hidden=needsLoad;
@@ -1005,7 +1009,9 @@ function renderDock(){
  $('dock-next').textContent=$('next').textContent.includes('Ergebnis')?'نتيجة الدرس':'التالي';
  $('dock-stop').disabled=$('stop').disabled;
  $('dock-stop-sound').disabled=$('listen-stop').disabled;
- $('dock-wait').textContent=phase==='loading'?'جارٍ تحميل المحرك…':phase==='starting'?'جارٍ فتح الميكروفون…':'جارٍ تحليل النطق…';
+ const micLabel=phase==='warming'?'انتظر · تجهيز الميكروفون…':'جارٍ فتح الميكروفون…';
+ if($('dock-mic-state').textContent!==micLabel)$('dock-mic-state').textContent=micLabel;
+ $('dock-wait').textContent=phase==='loading'?'جارٍ تحميل المحرك…':'جارٍ تحليل النطق…';
  updateDockTime();
  paintAutoAdvance();
  const msg=$('status').textContent;
@@ -1022,6 +1028,7 @@ for(const [dock,original] of Object.entries({
  'dock-load':'load','dock-stop-sound':'listen-stop','dock-stop':'stop','dock-next':'next'
 }))$(dock).onclick=()=>$(original).click();
 $('dock-retry').onclick=()=>!$('load').disabled?$('load').click():$('retry').click();
+$('dock-cancel-mic').onclick=()=>cancelMicPreparation('أُلغي تجهيز الميكروفون. لم تُحسب محاولة.');
 
 function renderWords(attempt){
  $('words').replaceChildren();$('focus-words').replaceChildren();$('focus').hidden=true;$('feedback').textContent='';
@@ -1183,16 +1190,66 @@ function releaseEngineForFiles(){
 $('load').onclick=()=>loadEngine(false);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)scheduleAutoEngine()});
 window.addEventListener('online',()=>{if(!engine&&!engineLoading){autoAttempted=false;scheduleAutoEngine()}});
+// V1.28: an onstart event + a continuous one-second live/unmuted
+// stabilization interval are required before the speaking cue. The raw
+// MediaRecorder blob retains the entire capture, even the warm-up.
+function clearMicPreparationTimers(a){
+ if(a.warmTimer!==null)clearTimeout(a.warmTimer);
+ if(a.startTimer!==null)clearTimeout(a.startTimer);
+ a.warmTimer=a.startTimer=null;
+}
+function releaseMicTracks(s){try{s?.getTracks().forEach(t=>t.stop())}catch{}}
+function cancelMicPreparation(message,a=micAttempt){
+ if(!a||micAttempt!==a||a.ready||!micPreparing())return false;
+ micAttempt=null;clearMicPreparationTimers(a);
+ // Suppress a delayed start/stop/error event. No score or activity event.
+ if(a.recorder){
+  a.recorder.onstart=a.recorder.onstop=a.recorder.ondataavailable=a.recorder.onerror=null;
+  try{if(a.recorder.state!=='inactive')a.recorder.stop()}catch{}
+ }
+ releaseMicTracks(a.stream);stream=null;rec=null;phase='idle';status(message);controls();return true;
+}
+function micRecorderStarted(a){
+ if(micAttempt!==a||a.ready||phase!=='starting')return;
+ phase='warming';status('انتظر حتى يصبح الضوء أخضر…');controls();
+ let liveSince=null;
+ const check=()=>{
+  if(micAttempt!==a||a.ready||phase!=='warming')return;
+  a.warmTimer=null;
+  if(document.hidden){cancelMicPreparation('أُلغي تجهيز الميكروفون عند مغادرة الشاشة.',a);return}
+  const tracks=a.stream.getAudioTracks();
+  if(!tracks.length||tracks.every(t=>t.readyState!=='live')){cancelMicPreparation('تعذر تجهيز الميكروفون. تحقق من اتصاله وحاول ثانية.',a);return}
+  const live=tracks.some(t=>t.readyState==='live'&&!t.muted&&t.enabled!==false);
+  if(!live)liveSince=null;
+  else if(liveSince===null)liveSince=performance.now();
+  if(liveSince!==null&&performance.now()-liveSince>=MIC_WARMUP_MS&&a.recorder.state==='recording'){
+   clearMicPreparationTimers(a);a.ready=true;phase='recording';started=performance.now();
+   status('تحدث الآن · 0 ث');
+   timer=setInterval(()=>{const sec=Math.floor((performance.now()-started)/1000);status('تحدث الآن · '+sec+' ث');if(sec>=90)stopRecord()},250);
+   controls();return
+  }
+  a.warmTimer=setTimeout(check,100);
+ };
+ check();
+}
 async function record(){
  if(phase!=='idle'||engineLoading||(hasTarget(current)&&!engine))return;
  statusAt('prompt');scrollPanel('prompt-panel');$('timing-details').hidden=true;
  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){status('التسجيل يحتاج HTTPS ومتصفحًا يدعم الميكروفون.');return}
  phase='starting';resultShown=false;animation++;lastReached=false;showSummary=false;$('reward').hidden=true;silence();cancelSpeech();clearAudio();renderWords(null);gauge(null);status('جارٍ فتح الميكروفون…');controls();
  const item=current,who=profile(),goal=goalFor(item),scored=hasTarget(item);lastAttemptGoal=goal;
+ const a={ready:false,stream:null,recorder:null,warmTimer:null,startTimer:null};micAttempt=a;
  try{
-  stream=await navigator.mediaDevices.getUserMedia({audio:true});const localStream=stream;rec=new MediaRecorder(localStream);const localRec=rec,chunks=[];
+  const localStream=await navigator.mediaDevices.getUserMedia({audio:true});
+  // A cancelled or superseded permission request must never revive capture.
+  if(micAttempt!==a||document.hidden){releaseMicTracks(localStream);if(micAttempt===a)cancelMicPreparation('أُلغي تجهيز الميكروفون عند مغادرة الشاشة.',a);return}
+  a.stream=stream=localStream;a.recorder=rec=new MediaRecorder(localStream);const localRec=rec,chunks=[];
+  localRec.onstart=()=>micRecorderStarted(a);
   localRec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
   localRec.onstop=async()=>{
+   if(micAttempt!==a)return;
+   if(!a.ready){cancelMicPreparation('تعذر تجهيز الميكروفون قبل توقف التسجيل. حاول مرة أخرى.',a);return}
+   micAttempt=null;clearMicPreparationTimers(a);
    clearInterval(timer);localStream.getTracks().forEach(t=>t.stop());stream=null;phase='scoring';scoringView();status(scored?'جارٍ تحليل النطق…':'جارٍ تجهيز التسجيل…');controls();let ctx;const begin=performance.now();let decodeEnd=begin,scoreEnd=begin,saveEnd=begin;let scoringNow=false,advanceScore=null;const refreshTimer=setInterval(()=>{if(phase==='scoring'&&engine?.background)status('جارٍ تحليل النطق… '+Math.floor((performance.now()-begin)/1000)+' ث')},1000);
    try{
     const blob=new Blob(chunks,{type:localRec.mimeType});if(!blob.size)throw Error('لم يتم تسجيل صوت.');
@@ -1225,11 +1282,12 @@ async function record(){
     if(saved)advanceScore=n;
    }catch(e){const message=String(e.message||e);if(scoringNow){engine?.close?.();engine=null;engineText='';engineProgress=null;autoAttempted=true}status(/bad_alloc|out of memory|memory access/i.test(message)?'لم يكتمل التقييم بسبب ذاكرة المحرك، وليس مستوى نطقك. يمكنك سماع تسجيلك؛ أعد تحميل المحرك وحاول لاحقًا.':'لم يكتمل التقييم: '+message)}finally{clearInterval(refreshTimer);if(ctx)try{await ctx.close()}catch{}rec=null;phase='idle';controls();if(advanceScore!==null)startAutoAdvance(advanceScore,who,item)}
   };
-  localRec.onerror=e=>{status('حدث خطأ في التسجيل: '+(e.error?.message||''));if(localRec.state==='recording')localRec.stop()};
-  localRec.start();phase='recording';started=performance.now();status('تحدث الآن · 0 ث');timer=setInterval(()=>{const sec=Math.floor((performance.now()-started)/1000);status('تحدث الآن · '+sec+' ث');if(sec>=90)stopRecord()},250);controls();
- }catch(e){stream?.getTracks().forEach(t=>t.stop());stream=null;rec=null;phase='idle';controls();status('تعذر التسجيل: '+String(e.message||e))}
+  localRec.onerror=e=>{if(micAttempt!==a)return;if(!a.ready){cancelMicPreparation('تعذر تجهيز الميكروفون: '+(e.error?.message||''),a);return}status('حدث خطأ في التسجيل: '+(e.error?.message||''));if(localRec.state==='recording')localRec.stop()};
+  a.startTimer=setTimeout(()=>cancelMicPreparation('تعذر تجهيز الميكروفون في الوقت المناسب. حاول مرة أخرى.',a),MIC_START_TIMEOUT_MS);
+  localRec.start(); // onstart is asynchronous; do not show "speak" yet.
+ }catch(e){if(micAttempt===a)cancelMicPreparation('تعذر التسجيل: '+String(e.message||e),a)}
 }
-function stopRecord(){if(rec?.state==='recording'){clearInterval(timer);unlockSound();phase='scoring';scoringView();status(hasTarget(current)?'جارٍ تحليل النطق…':'جارٍ تجهيز التسجيل…');controls();rec.stop()}}
+function stopRecord(){if(phase==='recording'&&rec?.state==='recording'){clearInterval(timer);unlockSound();phase='scoring';scoringView();status(hasTarget(current)?'جارٍ تحليل النطق…':'جارٍ تجهيز التسجيل…');controls();rec.stop()}}
 
 // A/B comparison is optional, reports two genuine engine outputs on the
 // exact same entire recording. It NEVER calls saveAttempt or starts auto-advance.
@@ -1262,7 +1320,8 @@ async function dd125Compare(){
 $('standard-compare').onclick=dd125Compare;
 
 $('record').onclick=record;$('retry').onclick=record;$('stop').onclick=stopRecord;$('audio').addEventListener('play',()=>{cancelSpeech();silence()});
-window.addEventListener('pagehide',()=>{cancelSpeech();clearInterval(timer);stream?.getTracks().forEach(t=>t.stop())});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelMicPreparation('أُلغي تجهيز الميكروفون عند مغادرة الشاشة.');});
+window.addEventListener('pagehide',()=>{cancelSpeech();cancelMicPreparation('أُلغي تجهيز الميكروفون.');clearInterval(timer);stream?.getTracks().forEach(t=>t.stop())});
 // The lesson search is only a view filter. It never writes to the training
 // state, reference-audio database, or card data.
 function normalizeLessonSearch(value){
@@ -1645,7 +1704,7 @@ function download(name,data,compact=false){const blob=new Blob([JSON.stringify(d
 async function makeLessonExport(items,{audit=false,compress=false,scope='all',allowed=()=>true,onProgress=()=>{}}={}){
  const encoder=new TextEncoder(),count=items.length;
  if(!count)throw Error('لا توجد بطاقات في النطاق المختار.');
- const header=audit?JSON.stringify({format:'deutsch-drill-ipa-audit-v1',scope,count,appVersion:'V1.27',targetMode:'effective',standardVariants:dd126VariantsOn,lexicalCorrections:dd124TargetsOn,exportedAt:new Date().toISOString()}).slice(0,-1)+',"lessons":[':'{"format":"deutsch-drill-pack-v1","lessons":[';
+ const header=audit?JSON.stringify({format:'deutsch-drill-ipa-audit-v1',scope,count,appVersion:'V1.28',targetMode:'effective',standardVariants:dd126VariantsOn,lexicalCorrections:dd124TargetsOn,exportedAt:new Date().toISOString()}).slice(0,-1)+',"lessons":[':'{"format":"deutsch-drill-pack-v1","lessons":[';
  let index=0,opened=false,closed=false;
  const stream=new ReadableStream({
   async pull(controller){
@@ -1858,12 +1917,12 @@ $('family-export').onclick=async()=>{
     entry.referenceAudio={mime:'audio/mpeg',source:clip.source,base64:btoa(binary)};audioCount++;
    }
    const json=JSON.stringify(entry),length=encoder.encode(json).length+1;
-   if(batch.length&&size+length>FAMILY_CHUNK)flush();batch.push(json);size+=length;done++;
+   if(batch.length&&(size+length>FAMILY_CHUNK||batch.length>=5000))flush();batch.push(json);size+=length;done++;
    if(done%20===0)$('family-status').textContent='تجهيز '+done+' / '+items.length+' · '+audioCount+' مقطع صوتي…';
   }
   if(!requireManager())throw Error('قُفلت الإدارة قبل انتهاء التصدير.');
   flush();parts.push(frameBytes(0));downloadBlob('Deutsch-Drill-Family.ddfamily',new Blob(parts,{type:'application/octet-stream'}));
-  $('family-status').textContent='تم تجهيز '+done+' جملة و'+audioCount+' مقطع بشري. أرسل الملف لهواتف البنات فقط.';
+  $('family-status').textContent='تم تجهيز '+done+' جملة و'+audioCount+' مقطع بشري. انقل الملف إلى جهاز العائلة المراد إعداده.';
  }catch(e){$('family-status').textContent='تعذر إنشاء الحزمة: '+String(e.message||e)}
  finally{try{await wake?.release()}catch{}managerFileBusy=false;$('app-content').inert=false;managerFileButtons()}
 };
