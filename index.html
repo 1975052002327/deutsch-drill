@@ -138,7 +138,7 @@ input[type=checkbox],input[type=range]{box-shadow:none}
 /* V1.22 — parental summaries, scoped to the new panel. */
 #spy-panel[hidden],#spy-parent-login[hidden],#spy-parent-logged[hidden],#spy-disclosure[hidden]{display:none!important}
 #spy-panel form{margin:0}#spy-panel textarea{width:100%;max-width:100%;resize:vertical;background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px;font:13px monospace;overflow-wrap:anywhere}
-#spy-panel input{min-width:0;width:100%}#spy-panel details{min-width:0}#spy-message:empty{display:none}
+#spy-panel input{min-width:0;width:100%}#spy-panel input[type=checkbox]{width:auto;flex:0 0 auto;min-height:20px;min-width:20px}#spy-panel details{min-width:0}#spy-message:empty{display:none}
 .spy-card{border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0;display:grid;gap:8px;background:var(--field)}
 .spy-card h3,.spy-card h4,.spy-card p{margin:0}.spy-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
 .spy-metric{display:flex;flex-direction:column;justify-content:space-between;border:1px solid var(--line);border-radius:9px;padding:7px;min-width:0;overflow-wrap:anywhere}
@@ -152,7 +152,7 @@ input[type=checkbox],input[type=range]{box-shadow:none}
 <p id="boot-status" class="notice" role="status">جارٍ فتح بيانات التطبيق والتحقق منها…</p>
 <p id="storage-error" class="notice" role="alert" hidden></p>
 <div id="app-content" hidden>
-<header><div><div class="brand" dir="ltr">DEUTSCH DRILL</div><h1><span id="active-name">Ramadan</span> <span class="version">V1.26</span></h1></div><div class="profile"><select id="profile" aria-label="المتدرب"></select></div></header>
+<header><div><div class="brand" dir="ltr">DEUTSCH DRILL</div><h1><span id="active-name">Ramadan</span> <span class="version">V1.27</span></h1></div><div class="profile"><select id="profile" aria-label="المتدرب"></select></div></header>
 <nav aria-label="التنقل"><button class="active" id="tab-practice">التدريب</button><button id="tab-library">المكتبة</button><button id="tab-settings">الإعدادات</button></nav>
 <p id="spy-disclosure" class="notice" role="status" hidden></p>
 <section id="practice">
@@ -275,15 +275,22 @@ input[type=checkbox],input[type=range]{box-shadow:none}
   <button type="button" class="primary" id="spy-open">فتح لوحة المتابعة</button>
   <div id="spy-panel" class="stack" hidden>
     <div class="between"><strong>متابعة العائلة</strong><button type="button" class="ghost" id="spy-close">إغلاق</button></div>
+    <div id="spy-saved-actions" class="stack" hidden>
+      <p id="spy-remember-state" class="muted" role="status"></p>
+      <button type="button" class="primary" id="spy-resume">استئناف الدخول المحفوظ</button>
+      <button type="button" class="ghost" id="spy-forget">إلغاء تذكّر الدخول على هذا الجهاز</button>
+    </div>
     <div id="spy-parent-login" class="stack">
-      <details>
+      <details id="spy-login-details">
         <summary>هاتف المدير · تسجيل الدخول إلى المتابعة</summary>
         <form id="spy-login" class="stack" style="margin-top:12px">
           <label>Firebase Web API Key<input id="spy-api" dir="ltr" spellcheck="false" autocomplete="off" required></label>
           <label>Realtime Database URL<input id="spy-url" type="url" dir="ltr" spellcheck="false" autocomplete="off" required></label>
           <label>بريد حساب المتابعة<input id="spy-email" dir="ltr" type="email" autocomplete="username" required></label>
           <label>كلمة مرور حساب المتابعة<input id="spy-password" type="password" dir="ltr" autocomplete="current-password" required></label>
-          <button type="submit" class="primary">دخول المتابعة</button>
+          <label class="check"><input id="spy-remember" type="checkbox" autocomplete="off"> تذكّر تسجيل الدخول على هذا الجهاز (30 يومًا)</label>
+          <p class="muted">فعّل الخيار على هاتف المدير الخاص والمقفل فقط. لا يُتاح على جهاز مرتبط بمتدربة. تُحفظ جلسة مشفّرة برمز الإدارة، وليس كلمة مرور Firebase. سيظل رمز الإدارة مطلوبًا.</p>
+          <button type="submit" class="primary" id="spy-log-in">دخول المتابعة</button>
         </form>
       </details>
     </div>

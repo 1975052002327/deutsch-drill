@@ -1310,6 +1310,9 @@ function renderLibrary(){
 // audio, scores and their backup format. The unlock session is memory-only.
 const MANAGER_KEY='deutsch-drill-manager-v1';
 const MANAGER_ROUNDS=250000;
+// V1.27 — a separate, optional PIN-encrypted parent credential vault.
+const PARENT_VAULT_KEY='deutsch-drill-parental-remember-v1';
+const PARENT_REMEMBER_MS=30*24*60*60*1000;
 let managerSession=null,managerMode='closed',managerEpoch=0,managerBusy=false,managerFileBusy=false;
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
 const bytesFromHex=s=>Uint8Array.from(s.match(/../g)||[],v=>parseInt(v,16));
@@ -1423,9 +1426,22 @@ async function verifyManagerSecret(record,kind,secret,token){
  }
  return true;
 }
-function managerEnter(value){
- managerSession={pin:value.pin.hash,recovery:value.recovery.hash};managerMode='closed';
- managerClearSecrets();managerMessage('');renderSettings();renderManager();
+async function managerEnter(value,pin,token){
+ // Import the verified PIN as a non-extractable PBKDF2 base key, only in
+ // memory. No plaintext PIN or derived encryption key is stored on disk.
+ let followKey=null;
+ try{followKey=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveKey'])}catch{}
+ if(!sessionAlive(token))return false;
+ const record=managerRead();
+ if(record.kind!=='ready'||record.value.pin.hash!==value.pin.hash||record.value.recovery.hash!==value.recovery.hash)return false;
+ managerSession={pin:value.pin.hash,recovery:value.recovery.hash,followKey};managerMode='closed';
+ managerClearSecrets();managerMessage('');renderSettings();renderManager();return true;
+}
+function managerFollowContext(){
+ return managerAccess()&&managerSession?.followKey?{session:managerSession,key:managerSession.followKey,aad:new TextEncoder().encode('DeutschDrill-parent-session-v1:'+managerSession.pin+':'+managerSession.recovery)}:null;
+}
+function eraseParentVault(){
+ try{localStorage.removeItem(PARENT_VAULT_KEY);return localStorage.getItem(PARENT_VAULT_KEY)===null}catch{return false}
 }
 $('manager-open').onclick=()=>openManagerForm(managerRead().kind==='empty'?'setup':'unlock');
 $('manager-lock').onclick=()=>lockManager(true);
@@ -1442,7 +1458,7 @@ $('manager-unlock-form').onsubmit=async event=>{
  const token=managerEpoch;managerBusy=true;managerMessage('جارٍ التحقق…');renderManager();
  try{
   if(!await verifyManagerSecret(record,'pin',pin,token)||!sessionAlive(token))return;
-  const next={...record.value,pinAttempts:emptyAttempts()};managerWrite(record,next);managerEnter(next);
+  const next={...record.value,pinAttempts:emptyAttempts()};managerWrite(record,next);await managerEnter(next,pin,token);
  }catch(e){if(sessionAlive(token))managerMessage(String(e.message||e))}
  finally{if(token===managerEpoch){managerBusy=false;renderManager()}}
 };
@@ -1461,7 +1477,12 @@ $('manager-new-form').onsubmit=async event=>{
   const code=randomHex(12),[pinDigest,recoveryDigest]=await Promise.all([makeDigest(pin),makeDigest(code)]);
   if(!sessionAlive(token)||mode==='change'&&!managerAccess())return;
   const next={version:1,pin:pinDigest,recovery:recoveryDigest,pinAttempts:emptyAttempts(),recoveryAttempts:emptyAttempts()};
-  managerWrite(record,next);managerEnter(next);managerMode='show-recovery';
+  managerWrite(record,next);
+  // Changing/recovering the local administrator PIN invalidates the remembered
+  // parent login only. Never touch the children's keys or cloud records.
+  eraseParentVault();spy?.lock();
+  if(!await managerEnter(next,pin,token)||!sessionAlive(token))return;
+  managerMode='show-recovery';
   $('manager-recovery-output').textContent=code.toUpperCase().match(/.{4}/g).join('-');renderManager();
  }catch(e){if(sessionAlive(token))managerMessage(String(e.message||e))}
  finally{if(token===managerEpoch){managerBusy=false;renderManager()}}
@@ -1624,7 +1645,7 @@ function download(name,data,compact=false){const blob=new Blob([JSON.stringify(d
 async function makeLessonExport(items,{audit=false,compress=false,scope='all',allowed=()=>true,onProgress=()=>{}}={}){
  const encoder=new TextEncoder(),count=items.length;
  if(!count)throw Error('لا توجد بطاقات في النطاق المختار.');
- const header=audit?JSON.stringify({format:'deutsch-drill-ipa-audit-v1',scope,count,appVersion:'V1.26',targetMode:'effective',standardVariants:dd126VariantsOn,lexicalCorrections:dd124TargetsOn,exportedAt:new Date().toISOString()}).slice(0,-1)+',"lessons":[':'{"format":"deutsch-drill-pack-v1","lessons":[';
+ const header=audit?JSON.stringify({format:'deutsch-drill-ipa-audit-v1',scope,count,appVersion:'V1.27',targetMode:'effective',standardVariants:dd126VariantsOn,lexicalCorrections:dd124TargetsOn,exportedAt:new Date().toISOString()}).slice(0,-1)+',"lessons":[':'{"format":"deutsch-drill-pack-v1","lessons":[';
  let index=0,opened=false,closed=false;
  const stream=new ReadableStream({
   async pull(controller){
@@ -1987,9 +2008,92 @@ function createParentalSync(){
   return {...c,slot:v.slot,code:v.code,expires:v.expires};
  }
  function access(token=epoch){return token===epoch&&managerAccess()&&!el('spy-panel').hidden}
+ // V1.27 — remember only the manager's refresh credential, encrypted with
+ // AES-GCM using a fresh salt + IV and the verified local administrator PIN.
+ // The existing child-link key, reports, DB rules, data stores and engine
+ // remain independent. Stored credentials are never included in exports.
+ const vaultRaw=()=>{try{return localStorage.getItem(PARENT_VAULT_KEY)}catch{return null}};
+ function followContext(token){
+  const c=managerFollowContext();if(!access(token)||!c)throw Error('أعد فتح الإدارة برمزها لتذكّر الدخول.');return c
+ }
+ function validContext(token,c){return access(token)&&managerFollowContext()?.session===c.session}
+ function rememberControls(){
+  const raw=vaultRaw(),saved=raw!==null;
+  el('spy-saved-actions').hidden=!saved;
+  el('spy-resume').hidden=!!parent;el('spy-resume').disabled=adminBusy||!!link;
+  el('spy-forget').disabled=adminBusy;
+  el('spy-remember').disabled=!!link||!managerFollowContext()||adminBusy;
+  el('spy-log-in').disabled=adminBusy;
+  el('spy-remember-state').textContent=saved?(parent?.remembered?'تذكّر الدخول مفعّل حتى '+stamp(parent.remembered.until)+'، على هذا الجهاز فقط.':'يوجد دخول محفوظ على هذا الجهاز. يمكنك استئنافه أو إلغاء تذكّره.'):'';
+ }
+ function forgetRaw(expected){
+  if(vaultRaw()!==expected)return false;
+  return eraseParentVault();
+ }
+ async function vaultKey(c,salt){
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},c.key,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+ }
+ async function storeRemembered(p,until,token,expected){
+  if(link)throw Error('لا يُحفظ دخول المدير على جهاز متدربة مرتبط.');
+  const c=followContext(token);
+  const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+  const key=await vaultKey(c,salt);
+  if(!validContext(token,c)||parent!==p||vaultRaw()!==expected)throw Error('تغيرت جلسة الإدارة.');
+  const payload=new TextEncoder().encode(JSON.stringify({version:1,apiKey:p.apiKey,url:p.url,uid:p.auth.uid,refresh:p.auth.refresh,until}));
+  const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:c.aad},key,payload);
+  if(!validContext(token,c)||parent!==p||vaultRaw()!==expected)throw Error('تغيرت جلسة الإدارة.');
+  const raw=JSON.stringify({version:1,salt:hex(salt),iv:hex(iv),ciphertext:hex(new Uint8Array(encrypted))});
+  localStorage.setItem(PARENT_VAULT_KEY,raw);
+  if(vaultRaw()!==raw)throw Error('تعذر حفظ جلسة المتابعة.');
+  p.remembered={raw,until};
+ }
+ async function readRemembered(raw,token){
+  const c=followContext(token);let v;
+  try{v=JSON.parse(raw);
+   if(v?.version!==1||!(/^[a-f0-9]{32}$/.test(v.salt))||!(/^[a-f0-9]{24}$/.test(v.iv))||typeof v.ciphertext!=='string'||v.ciphertext.length>32768||v.ciphertext.length<34||!(/^(?:[a-f0-9]{2})+$/.test(v.ciphertext)))throw Error();
+   const key=await vaultKey(c,bytesFromHex(v.salt));
+   if(!validContext(token,c)||vaultRaw()!==raw)return null;
+   const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytesFromHex(v.iv),additionalData:c.aad},key,bytesFromHex(v.ciphertext));
+   if(!validContext(token,c)||vaultRaw()!==raw)return null;
+   v=JSON.parse(new TextDecoder().decode(data));const cfg=config(v.apiKey,v.url);
+   if(v.version!==1||typeof v.uid!=='string'||!v.uid||v.uid.length>128||typeof v.refresh!=='string'||!v.refresh||v.refresh.length>12000||!Number.isSafeInteger(v.until)||v.until<=Date.now()||v.until>Date.now()+PARENT_REMEMBER_MS)throw Error();
+   return {...cfg,uid:v.uid,refresh:v.refresh,until:v.until};
+  }catch{
+   if(validContext(token,c)&&vaultRaw()===raw)forgetRaw(raw);
+   throw Error('انتهت صلاحية الدخول المحفوظ أو تغيّر رمز الإدارة. سجّل الدخول مرة أخرى.');
+  }
+ }
+ function showParent(p,r,l){
+  parent=p;reportList=r;linksList=l;
+  el('spy-parent-login').hidden=true;el('spy-parent-logged').hidden=false;dashboard();rememberControls();
+ }
+ async function resumeRemembered(){
+  if(!access()||adminBusy||parent||link)return;
+  const raw=vaultRaw();if(raw===null)return;
+  const token=epoch;adminBusy=true;rememberControls();notice('جارٍ استئناف دخول المتابعة المحفوظ…');
+  try{
+   const v=await readRemembered(raw,token);if(!v||!access(token)||vaultRaw()!==raw)return;
+   await requirePrivate(v);if(!access(token)||vaultRaw()!==raw)return;
+   let a;try{a=await refresh(v,{uid:v.uid,refresh:v.refresh})}
+   catch(e){if(access(token)&&[400,401,403].includes(e.status)){forgetRaw(raw);throw Error('انتهت صلاحية حساب المتابعة. سجّل الدخول مجددًا.')}throw e}
+   if(!access(token)||vaultRaw()!==raw)return;
+   const [r,l]=await Promise.all([db(v,'reports',a.token),db(v,'links',a.token)]);
+   if(!access(token)||vaultRaw()!==raw)return;
+   const p={apiKey:v.apiKey,url:v.url,auth:a,remembered:{raw,until:v.until}};
+   showParent(p,r,l);
+   // Firebase may rotate the refresh credential. Keep the original deadline.
+   if(a.refresh!==v.refresh){
+    try{await storeRemembered(p,v.until,token,raw)}catch{
+     if(access(token)&&parent===p){forgetRaw(raw);p.remembered=null;notice('تم الدخول، لكن تعذر تذكّر الجلسة الجديدة.');return}
+    }
+   }
+   if(access(token)&&parent===p)notice('تم استئناف الدخول المحفوظ بنجاح.');
+  }catch(e){if(access(token)){notice(e.message||'تعذر استئناف الدخول؛ تحقق من الاتصال وحاول مجددًا.');if(vaultRaw()===null)el('spy-login-details').open=true}}
+  finally{if(access(token)){adminBusy=false;rememberControls()}}
+ }
  function locked(){
   epoch++;parent=null;adminBusy=false;refreshBusy=false;reportList=null;linksList=null;el('spy-panel').hidden=true;el('spy-parent-logged').hidden=true;el('spy-parent-login').hidden=false;
-  el('spy-password').value='';el('spy-invite').value='';el('spy-code').value='';el('spy-dashboard').replaceChildren();notice('');
+  el('spy-password').value='';el('spy-remember').checked=false;el('spy-saved-actions').hidden=true;el('spy-remember-state').textContent='';el('spy-invite').value='';el('spy-code').value='';el('spy-dashboard').replaceChildren();notice('');
  }
  function render(){
   if(!managerAccess()){if(!el('spy-panel').hidden||parent)locked();return}
@@ -2023,9 +2127,35 @@ function createParentalSync(){
  }
  async function getParent(token){
   if(!access(token)||!parent)throw Error('أعد تسجيل دخول المدير.');
-  const p=parent,a=await refresh(p,p.auth);
-  if(!access(token)||parent!==p)throw Error('أُغلق قسم الإدارة.');
-  p.auth=a;return p;
+  const p=parent;
+  // Share an overlapping parent refresh between dashboard and admin actions.
+  if(!p.refreshing)p.refreshing=(async()=>{
+   try{
+    const previous=p.auth,a=await refresh(p,previous);
+    if(!access(token)||parent!==p)throw Error('أُغلق قسم الإدارة.');
+    p.auth=a;
+    if(p.remembered){
+     const saved=p.remembered;
+     if(vaultRaw()!==saved.raw){p.remembered=null}
+     else if(saved.until<=Date.now()){forgetRaw(saved.raw);p.remembered=null}
+     else if(a.refresh!==previous.refresh){
+      try{await storeRemembered(p,saved.until,token,saved.raw)}
+      catch{if(access(token)&&parent===p){forgetRaw(saved.raw);p.remembered=null}}
+     }
+     if(access(token))rememberControls();
+    }
+    return p;
+   }catch(e){
+    if(access(token)&&parent===p&&[400,401,403].includes(e.status)){
+     if(p.remembered)forgetRaw(p.remembered.raw);
+     locked();el('spy-panel').hidden=false;el('spy-login-details').open=true;rememberControls();notice('انتهت صلاحية حساب المتابعة. سجّل الدخول مرة أخرى.');
+    }
+    throw e;
+   }
+  })();
+  const pending=p.refreshing;try{
+   const result=await pending;if(!access(token)||parent!==p)throw Error('أُغلق قسم الإدارة.');return result;
+  }finally{if(p.refreshing===pending)p.refreshing=null}
  }
  async function loadDashboard(token=epoch){
   if(!access(token)||!parent||refreshBusy)return;
@@ -2042,11 +2172,20 @@ function createParentalSync(){
   if(!requireManager())return;
   el('spy-panel').hidden=!el('spy-panel').hidden;if(el('spy-panel').hidden){locked();return}
   const c=read(CONFIG);if(c){el('spy-api').value=c.apiKey||'';el('spy-url').value=c.url||''}childNotice();
+  el('spy-remember').checked=false;rememberControls();if(vaultRaw()!==null)return resumeRemembered();
  };
  el('spy-close').onclick=()=>locked();
+ el('spy-resume').onclick=()=>resumeRemembered();
+ el('spy-forget').onclick=()=>{
+  if(!access()||adminBusy)return;const raw=vaultRaw();
+  if(raw!==null&&!forgetRaw(raw)){notice('تعذر حذف الدخول المحفوظ؛ حاول مرة أخرى.');return}
+  // Does not revoke child links or change cloud permissions.
+  locked();el('spy-panel').hidden=false;el('spy-login-details').open=true;rememberControls();
+  notice('أُلغي تذكّر الدخول على هذا الجهاز فقط. سجّل الدخول مجددًا عند الحاجة.');
+ };
  el('spy-login').onsubmit=async e=>{
-  e.preventDefault();if(!access()||adminBusy)return;const token=epoch;adminBusy=true;
-  const password=el('spy-password').value;el('spy-password').value='';notice('جارٍ التحقق من الاتصال…');
+  e.preventDefault();if(!access()||adminBusy||parent)return;const token=epoch,wantsRemember=!link&&el('spy-remember').checked,previousVault=vaultRaw();adminBusy=true;
+  const password=el('spy-password').value;el('spy-password').value='';rememberControls();notice('جارٍ التحقق من الاتصال…');
   try{
    const c=config(el('spy-api').value,el('spy-url').value);await requirePrivate(c);
    if(!access(token))return;
@@ -2054,9 +2193,17 @@ function createParentalSync(){
    if(!access(token))return;
    const [r,l]=await Promise.all([db(c,'reports',a.token),db(c,'links',a.token)]);
    if(!access(token))return;
-   write(CONFIG,c);parent={...c,auth:a};reportList=r;linksList=l;el('spy-parent-login').hidden=true;el('spy-parent-logged').hidden=false;dashboard();notice('تم تسجيل دخول حساب المتابعة.');
+   write(CONFIG,c);const p={...c,auth:a};showParent(p,r,l);
+   // A successful explicit sign-in replaces any older remembered account.
+   let expected=previousVault;
+   if(expected!==null){if(!forgetRaw(expected)){notice('تم الدخول، لكن تعذر حذف الدخول المحفوظ السابق.');return}expected=null}
+   if(wantsRemember){
+    try{await storeRemembered(p,Date.now()+PARENT_REMEMBER_MS,token,expected)}
+    catch{if(access(token)&&parent===p)notice('تم الدخول، لكن تعذر حفظ الجلسة. يمكنك الدخول يدويًا.');return}
+   }
+   if(access(token)&&parent===p)notice(wantsRemember?'تم تسجيل الدخول وتذكّره لمدة 30 يومًا.':'تم تسجيل دخول حساب المتابعة.');
   }catch(e){if(access(token))notice(e.message||'تعذر تسجيل الدخول.')}
-  finally{if(access(token))adminBusy=false}
+  finally{if(access(token)){adminBusy=false;rememberControls()}}
  };
  el('spy-refresh').onclick=()=>void loadDashboard();
  el('spy-period').onchange=()=>{if(access()&&parent)dashboard()};
@@ -2120,6 +2267,7 @@ function createParentalSync(){
  // A report only leaves when the app is open and network available. No background
  // service worker, notification, mic access, location access or remote control.
  window.addEventListener('online',()=>{if(link){dirty=true;version++;schedule(1000)}});
+ window.addEventListener('storage',e=>{if(e.key===PARENT_VAULT_KEY&&(!el('spy-panel').hidden||parent))locked()});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){touchOpen();childNotice()}});
  setInterval(()=>{if(parent&&access())void loadDashboard();if(link&&dirty)schedule()},60000);
  touchOpen();childNotice();
