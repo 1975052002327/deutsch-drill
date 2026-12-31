@@ -848,8 +848,47 @@ function releaseReference(){
  if(!activeReference)return;
  const {player,url}=activeReference;activeReference=null;player.onended=null;player.onerror=null;player.pause();player.removeAttribute('src');player.load();URL.revokeObjectURL(url);
 }
-function finishSpeech(token){if(token!==speechToken)return;speechPlaying=false;renderDock()}
-function cancelSpeech(){cancelAutoAdvance();speechToken++;releaseReference();try{window.speechSynthesis?.cancel()}catch{}speechPlaying=false;renderDock()}
+// V1.29: protect the very first syllable of synthetic speech. No changes to
+// the card, IPA, original MP3, scoring, or persisted learner state.
+let dd129Lead=null,dd129Utterance=null,dd129Immediate=false;
+function dd129StopLead(){
+ const lead=dd129Lead;dd129Lead=null;if(!lead)return;
+ clearTimeout(lead.timer);
+ try{lead.osc?.stop()}catch{}
+ try{lead.ctx?.close()?.catch(()=>{})}catch{}
+}
+function dd129SpeechText(text){
+ // A short standalone German interjection can be swallowed by a voice when
+ // treated as part of the following clause. Give it its own prosodic boundary.
+ // This is a playback-only string; all lexical content is unchanged.
+ return text.replace(/^(\s*(?:[„“”«»"']\s*)?(?:oh|ach|ah|aha|na|hm|hmm|äh|ähm|tja|oje|ups|wow))\s*,(?=\s|$)/iu,'$1!');
+}
+function dd129LeadIn(token,run,automatic){
+ // Wake the output path without saying a dummy word or changing the volume of
+ // the real utterance. Keep the low-level, short signal separate from speech.
+ // On older browsers use speech synthesis directly; no extra permission.
+ const C=window.AudioContext||window.webkitAudioContext;
+ if(!C||dd129Immediate){run();return}
+ let ctx,osc;
+ try{
+  ctx=new C();const gain=ctx.createGain();osc=ctx.createOscillator();
+  const t=ctx.currentTime;osc.frequency.value=220;
+  gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(.00005,t+.02);
+  gain.gain.setValueAtTime(.00005,t+.45);gain.gain.linearRampToValueAtTime(0,t+.5);
+  osc.connect(gain);gain.connect(ctx.destination);osc.start(t);osc.stop(t+.5);
+  const lead={ctx,osc,timer:null};dd129Lead=lead;
+  // Do not wait on a possibly blocked resume() promise. Safari and other
+  // implementations may refuse deferred speech; the manual retry bypasses it.
+  const pending=ctx.state==='suspended'?ctx.resume():null;
+  Promise.resolve(pending).catch(()=>{});
+  lead.timer=setTimeout(()=>{if(dd129Lead===lead&&token===speechToken&&phase==='idle')run()},250);
+ }catch{
+  try{osc?.stop()}catch{}try{ctx?.close()?.catch(()=>{})}catch{}
+  dd129Lead=null;run();
+ }
+}
+function finishSpeech(token){if(token!==speechToken)return;dd129Utterance=null;dd129StopLead();speechPlaying=false;renderDock()}
+function cancelSpeech(){cancelAutoAdvance();speechToken++;releaseReference();dd129StopLead();const running=dd129Utterance;dd129Utterance=null;try{const synth=window.speechSynthesis;if(synth&&(running||synth.speaking||synth.pending))synth.cancel()}catch{}speechPlaying=false;renderDock()}
 function playReference(count,automatic=false){
  if(phase!=='idle'||!reference)return;
  silence();$('audio').pause();cancelSpeech();const token=speechToken;
@@ -871,20 +910,24 @@ function speak(text,count=1,automatic=false){
  if(!window.speechSynthesis||!window.SpeechSynthesisUtterance){status('النطق الآلي غير متاح في هذا المتصفح.');return}
  if(!str(text))return;
  silence();$('audio').pause();cancelSpeech();const token=speechToken;
- const who=profile();
+ const who=profile(),spoken=dd129SpeechText(text),synth=window.speechSynthesis;
  speechPlaying=true;renderDock();
  function once(n){
   if(token!==speechToken||phase!=='idle'||n<=0)return;
   try{
-   const u=new SpeechSynthesisUtterance(text);u.lang='de-DE';u.rate=profile().speed;const voices=speechSynthesis.getVoices();const v=voices.find(v=>v.lang.toLowerCase()==='de-de')||voices.find(v=>v.lang.toLowerCase().startsWith('de'));if(v)u.voice=v;
-   const listenStarted=performance.now();
-   u.onend=()=>{if(token!==speechToken)return;spy?.event('listen',who,(performance.now()-listenStarted)/1000);if(n>1)setTimeout(()=>once(n-1),300);else finishSpeech(token)};
-   u.onerror=e=>{if(token!==speechToken)return;finishSpeech(token);if(e.error!=='interrupted'&&e.error!=='canceled')status(automatic&&e.error==='not-allowed'?'تعذر بدء الاستماع تلقائيًا. اضغط «استمع» على هذا الجهاز.':'تعذر تشغيل الصوت الألماني. تحقق من أصوات Android.')};
-   speechSynthesis.speak(u);
-  }catch(e){if(token===speechToken){finishSpeech(token);status('تعذر تشغيل الصوت الألماني. تحقق من أصوات Android.')}}
+   const u=new SpeechSynthesisUtterance(spoken);u.lang='de-DE';u.rate=profile().speed;const voices=synth.getVoices();const v=voices.find(v=>v.lang.toLowerCase()==='de-de')||voices.find(v=>v.lang.toLowerCase().startsWith('de'));if(v)u.voice=v;
+   dd129Utterance=u;
+   let listenStarted=performance.now();
+   u.onstart=()=>{if(token===speechToken&&dd129Utterance===u)listenStarted=performance.now()};
+   u.onend=()=>{if(token!==speechToken||dd129Utterance!==u)return;dd129Utterance=null;dd129StopLead();spy?.event('listen',who,(performance.now()-listenStarted)/1000);if(n>1)setTimeout(()=>once(n-1),300);else finishSpeech(token)};
+   u.onerror=e=>{if(token!==speechToken||dd129Utterance!==u)return;const delayed=!!dd129Lead;finishSpeech(token);if(e.error==='not-allowed'&&delayed)dd129Immediate=true;if(e.error!=='interrupted'&&e.error!=='canceled')status(e.error==='not-allowed'?'تعذر بدء الاستماع. اضغط «استمع» مرة أخرى على هذا الجهاز.':'تعذر تشغيل الصوت الألماني. تحقق من أصوات الجهاز.')};
+   synth.speak(u);
+  }catch(e){if(token===speechToken){finishSpeech(token);status('تعذر تشغيل الصوت الألماني. تحقق من أصوات الجهاز.')}}
  }
- once(count);
+ dd129LeadIn(token,()=>once(count),automatic);
 }
+// Trigger asynchronous voice discovery before the learner's first listen.
+try{window.speechSynthesis?.getVoices()}catch{}
 function clearAudio(){dd125ResetCompare();$('audio').pause();$('audio').removeAttribute('src');$('audio').load();$('audio').hidden=true;if(recordingURL)URL.revokeObjectURL(recordingURL);recordingURL=null}
 // Only the active daughter's display preferences are editable without the PIN.
 // This function never reads/writes audio, results, targets, thresholds or locks.
@@ -1704,7 +1747,7 @@ function download(name,data,compact=false){const blob=new Blob([JSON.stringify(d
 async function makeLessonExport(items,{audit=false,compress=false,scope='all',allowed=()=>true,onProgress=()=>{}}={}){
  const encoder=new TextEncoder(),count=items.length;
  if(!count)throw Error('لا توجد بطاقات في النطاق المختار.');
- const header=audit?JSON.stringify({format:'deutsch-drill-ipa-audit-v1',scope,count,appVersion:'V1.28',targetMode:'effective',standardVariants:dd126VariantsOn,lexicalCorrections:dd124TargetsOn,exportedAt:new Date().toISOString()}).slice(0,-1)+',"lessons":[':'{"format":"deutsch-drill-pack-v1","lessons":[';
+ const header=audit?JSON.stringify({format:'deutsch-drill-ipa-audit-v1',scope,count,appVersion:'V1.29',targetMode:'effective',standardVariants:dd126VariantsOn,lexicalCorrections:dd124TargetsOn,exportedAt:new Date().toISOString()}).slice(0,-1)+',"lessons":[':'{"format":"deutsch-drill-pack-v1","lessons":[';
  let index=0,opened=false,closed=false;
  const stream=new ReadableStream({
   async pull(controller){
@@ -1931,12 +1974,16 @@ $('family-export').onclick=async()=>{
 // card text, recording blobs, or raw attempts are sent over the network.
 // BEGIN DD_PARENTAL
 function createParentalSync(){
- const KEY='deutsch-drill-parental-v1',CONFIG='deutsch-drill-parental-project-v1';
- const NAMES={shams:'شمس',roua:'رؤى',nada:'ندى'},SLOTS=Object.keys(NAMES),ZONE='Europe/Luxembourg';
+ const KEY='deutsch-drill-parental-v1',LINK_PREFIX='deutsch-drill-parental-link-v2:',CONFIG='deutsch-drill-parental-project-v1';
+ const NAMES=Object.freeze({shams:'شمس',roua:'رؤى',nada:'ندى',hassan:'حسن',layan:'ليان',sham:'شام'}),LEGACY=['shams','roua','nada'],SLOTS=Object.keys(NAMES),ZONE='Europe/Luxembourg';
  const dayFormat=new Intl.DateTimeFormat('en-CA',{timeZone:ZONE,year:'numeric',month:'2-digit',day:'2-digit'});
  const day=t=>{const p=Object.fromEntries(dayFormat.formatToParts(new Date(t)).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day};
  const dayKeys=(now,n)=>{const d=new Date(day(now)+'T12:00:00Z');return Array.from({length:n},(_,i)=>new Date(d.getTime()-i*86400000).toISOString().slice(0,10))};
  const isSlot=s=>SLOTS.includes(s);
+ const localId=s=>typeof s==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,100}$/.test(s);
+ const nameOf=s=>typeof s==='string'?s.normalize('NFC').trim().replace(/\s+/g,' '):'';
+ const sameName=(a,b)=>nameOf(a).toLocaleLowerCase('ar')===nameOf(b).toLocaleLowerCase('ar');
+ const randomHex=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
  const int=(n,max=1000000000)=>Number.isFinite(n)?Math.min(max,Math.max(0,Math.round(n))):0;
  const read=(k)=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch{return null}};
  const write=(k,v)=>{localStorage.setItem(k,JSON.stringify(v))};
@@ -1947,33 +1994,77 @@ function createParentalSync(){
   return {apiKey,url:u.origin};
  }
  function validLink(v){
-  try{const c=config(v.apiKey,v.url);return isSlot(v.slot)&&typeof v.profileId==='string'&&typeof v.uid==='string'&&typeof v.refresh==='string'&&Number.isFinite(v.pairedAt)?{...v,...c}:null}catch{return null}
+  try{const c=config(v.apiKey,v.url);
+   if(!isSlot(v.slot)||!localId(v.profileId)||typeof v.uid!=='string'||!v.uid||v.uid.length>128||typeof v.refresh!=='string'||!v.refresh||v.refresh.length>12000||!Number.isFinite(v.pairedAt))return null;
+   return {...v,...c,name:NAMES[v.slot]};
+  }catch{return null}
  }
- let link=validLink(read(KEY)),childAuth=null,parent=null,epoch=0,refreshBusy=false,childBusy=false,adminBusy=false,syncTimer=null,dirty=!!link,lastSync=0,version=0,lastSyncError='',reportList=null,linksList=null;
+ // One record per local profile, each with a separate Firebase identity.
+ // Migration is local and never changes links/reports in Firebase.
+ const entries=new Map();
+ let parent=null,epoch=0,refreshBusy=false,childBusy=false,adminBusy=false,syncTimer=null,syncDue=0,reportList=null,linksList=null,localLinkError='';
  const el=id=>$(id);
  function notice(value){el('spy-message').textContent=value}
+ const entryFor=p=>{const e=entries.get(p?.id);return e&&(LEGACY.includes(e.l.slot)||sameName(p.name,e.l.name))?e:undefined},hasLinked=()=>entries.size>0;
+ function entry(l,key){return {l,key,auth:null,dirty:true,version:0,lastSync:0,nextDue:0,error:''}}
+ function currentRecord(e){try{const v=validLink(read(e.key));return v?.uid===e.l.uid&&v?.profileId===e.l.profileId&&v?.slot===e.l.slot}catch{return false}}
+ function saveLink(e){
+  try{
+   if(entries.get(e.l.profileId)!==e||!currentRecord(e))throw Error();
+   write(e.key,e.l);return true
+  }catch{e.error='تعذر حفظ إعداد المتابعة محليًا.';return false}
+ }
+ function reconcile(){
+  try{
+   const legacy=validLink(read(KEY));
+   if(legacy){
+    const key=LINK_PREFIX+legacy.profileId;
+    // Leave the original intact if saving the new record fails.
+    if(localStorage.getItem(key)===null){try{write(key,legacy)}catch{}}
+    const migrated=validLink(read(key));
+    if(migrated?.uid===legacy.uid&&migrated.slot===legacy.slot){try{localStorage.removeItem(KEY)}catch{}}
+   }
+   const seen=new Map();
+   for(let i=0;i<localStorage.length;i++){
+    const k=localStorage.key(i);if(typeof k!=='string'||!k.startsWith(LINK_PREFIX))continue;
+    const l=validLink(read(k));if(l&&k===LINK_PREFIX+l.profileId)seen.set(l.profileId,{l,key:k});
+   }
+   const fallback=validLink(read(KEY));if(fallback&&!seen.has(fallback.profileId))seen.set(fallback.profileId,{l:fallback,key:KEY});
+   for(const [id,e] of entries)if(!seen.has(id))entries.delete(id);
+   for(const [id,rec] of seen){
+    const e=entries.get(id);
+    if(!e||e.l.uid!==rec.l.uid||e.l.slot!==rec.l.slot||e.key!==rec.key){entries.set(id,entry(rec.l,rec.key));continue}
+    // Reload any rotated child refresh token / counters written in another window.
+    if(JSON.stringify(e.l)!==JSON.stringify(rec.l)){if(e.l.refresh!==rec.l.refresh)e.auth=null;e.l=rec.l;e.version++;e.dirty=true}
+   }
+   localLinkError='';
+  }catch{localLinkError='تعذر قراءة إعدادات الربط المحلية. لن يتأثر التدريب.'}
+ }
  function childNotice(){
-  const p=profile(),paired=link&&link.profileId===p.id;
-  el('spy-disclosure').hidden=!link;
-  el('spy-disclosure').textContent=link?(paired?'المتابعة الأبوية مفعّلة لهذا المتدرب: '+NAMES[link.slot]+' · تُرسل إحصاءات التدريب فقط. '+(lastSyncError?'المزامنة مؤجلة؛ التدريب محفوظ محليًا.':lastSync?'آخر مزامنة: '+stamp(lastSync):'بانتظار المزامنة.'):'المتابعة الأبوية مفعّلة لمتدرب آخر على هذا الجهاز. لا يُرسل نشاط هذا الحساب.'):'';
-  el('spy-child-state').textContent=link?'هذا الجهاز مرتبط بملف '+NAMES[link.slot]+' · '+(lastSyncError|| (lastSync?'آخر مزامنة: '+stamp(lastSync):'بانتظار المزامنة.')):'هذا الجهاز غير مرتبط بالمتابعة.';
+  const p=profile(),e=entryFor(p),l=e?.l,stored=entries.get(p.id);
+  el('spy-disclosure').hidden=!hasLinked();
+  el('spy-disclosure').textContent=l?'المتابعة الأبوية مفعّلة لهذا المتدرب: '+l.name+' · تُرسل إحصاءات التدريب فقط. '+(e.error?'المزامنة مؤجلة؛ التدريب محفوظ محليًا.':e.lastSync?'آخر مزامنة: '+stamp(e.lastSync):'بانتظار المزامنة.'):hasLinked()?'المتابعة الأبوية مفعّلة لمتدربين آخرين على هذا الجهاز. لا يُرسل نشاط هذا الحساب.':'';
+  el('spy-child-state').textContent=localLinkError||(l?'الملف النشط مرتبط بمتابعة '+l.name+' · '+(e.error||(e.lastSync?'آخر مزامنة: '+stamp(e.lastSync):'بانتظار المزامنة.')):'الملف النشط غير مرتبط. '+(hasLinked()?'عدد الملفات المرتبطة على الجهاز: '+entries.size:''));
+  if(stored&&!e)el('spy-child-state').textContent='اسم الملف النشط لا يطابق الربط المحفوظ. أوقف الربط المحلي لهذا الملف ثم اربط الاسم الصحيح.';
+  el('spy-pair').disabled=!!stored||adminBusy;
+  el('spy-unpair').disabled=!stored||adminBusy;
  }
  function stamp(t){return Number.isFinite(t)&&t>0?new Date(t).toLocaleString('ar',{timeZone:ZONE,day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',year:'numeric'}):'غير معروف'}
- function saveLink(){try{write(KEY,link);return true}catch{lastSyncError='تعذر حفظ إعداد المتابعة محليًا.';return false}}
  function touchOpen(){
-  if(!link||document.hidden||profile().id!==link.profileId)return;
-  link.lastOpen=Date.now();saveLink();dirty=true;version++;schedule();
+  if(document.hidden)return;reconcile();
+  const e=entryFor(profile());if(!e)return;
+  e.l.lastOpen=Date.now();saveLink(e);e.dirty=true;e.version++;schedule();
  }
  function recordEvent(kind,p,seconds=0){
   // Never block practice or change results if telemetry fails.
   try{
-   if(!link||p?.id!==link.profileId)return;
-   const now=Date.now(),key=day(now),stats=link.stats??(link.stats={}),d=stats[key]??(stats[key]={listens:0,records:0,seconds:0});
+   reconcile();const e=entryFor(p);if(!e)return;const l=e.l;
+   const now=Date.now(),key=day(now),stats=l.stats??(l.stats={}),d=stats[key]??(stats[key]={listens:0,records:0,seconds:0});
    if(kind==='listen')d.listens=int(d.listens+1,100000);
    if(kind==='record')d.records=int(d.records+1,100000);
    if(kind==='listen'||kind==='record')d.seconds=int(d.seconds+int(seconds,180),86400);
-   link.lastPractice=now;link.lastOpen=now;const keep=new Set(dayKeys(now,30));for(const k of Object.keys(stats))if(!keep.has(k))delete stats[k];
-   saveLink();dirty=true;version++;schedule();
+   l.lastPractice=now;l.lastOpen=now;const keep=new Set(dayKeys(now,30));for(const k of Object.keys(stats))if(!keep.has(k))delete stats[k];
+   saveLink(e);e.dirty=true;e.version++;schedule();
   }catch{}
  }
  function snapshot(p,l,now){
@@ -2038,39 +2129,50 @@ function createParentalSync(){
   }
  }
  function schedule(delay=20000){
-  if(!link||!dirty||syncTimer!==null)return;
-  syncTimer=setTimeout(()=>{syncTimer=null;void sync()},delay);
+  if(![...entries.values()].some(e=>e.dirty))return;
+  const due=Date.now()+delay;if(syncTimer!==null&&syncDue<=due)return;
+  if(syncTimer!==null)clearTimeout(syncTimer);
+  syncDue=due;syncTimer=setTimeout(()=>{syncTimer=null;void sync()},delay);
  }
  async function sync(){
-  if(!link||!dirty||childBusy)return;
+  if(childBusy)return;reconcile();
+  const pending=[...entries.values()].filter(e=>e.dirty);if(!pending.length)return;
   if(document.hidden||!navigator.onLine||phase!=='idle'||engineLoading||speechPlaying){schedule(30000);return}
-  if(Date.now()-lastSync<60000){schedule(60000-(Date.now()-lastSync));return}
-  const l=link,p=state.profiles.find(p=>p.id===l.profileId);if(!p){lastSyncError='ملف المتدرب المرتبط غير موجود.';childNotice();return}
-  const v=version;childBusy=true;
+  const now=Date.now(),e=pending.filter(e=>e.nextDue<=now).sort((a,b)=>a.nextDue-b.nextDue)[0];
+  if(!e){schedule(Math.max(1000,Math.min(...pending.map(e=>e.nextDue))-now));return}
+  const l=e.l,p=state.profiles.find(p=>p.id===l.profileId);
+  if(!p||!LEGACY.includes(l.slot)&&!sameName(p.name,l.name)){e.error='ملف المتدرب المرتبط غير موجود أو غير مطابق.';e.nextDue=now+120000;childNotice();schedule(1000);return}
+  const v=e.version;childBusy=true;
+  const current=()=>entries.get(l.profileId)===e&&e.l===l&&currentRecord(e);
   try{
-   const a=await refresh(l,childAuth&&childAuth.uid===l.uid?childAuth:{uid:l.uid,refresh:l.refresh});
-   if(link!==l)return;childAuth=a;if(l.refresh!==a.refresh){l.refresh=a.refresh;saveLink()}
-   // Delay summary generation until scoring is idle, even if auth was slow.
+   const a=await refresh(l,e.auth&&e.auth.uid===l.uid?e.auth:{uid:l.uid,refresh:l.refresh});
+   if(!current())return;e.auth=a;if(l.refresh!==a.refresh){l.refresh=a.refresh;if(!saveLink(e))throw Error('تعذر حفظ تجديد الربط.')}
    if(phase!=='idle'||engineLoading||speechPlaying||document.hidden)return;
    const report=snapshot(p,l,Date.now());
    await db(l,'reports/'+l.slot,a.token,'PUT',report);
-   if(link!==l)return;
-   if(version===v)dirty=false;lastSync=Date.now();lastSyncError='';
-  }catch(e){if(link===l){lastSyncError=e.status===401||e.status===403?'الربط غير متاح أو ألغاه المدير.':'المزامنة مؤجلة؛ تحقق من الإنترنت.'}}
-  finally{childBusy=false;childNotice();if(dirty&&link)schedule(lastSyncError?120000:60000)}
+   if(!current())return;
+   if(e.version===v)e.dirty=false;e.lastSync=Date.now();e.error='';e.nextDue=Date.now()+60000;
+  }catch(err){if(entries.get(l.profileId)===e){e.error=err.status===401||err.status===403?'الربط غير متاح أو ألغاه المدير.':'المزامنة مؤجلة؛ تحقق من الإنترنت.';e.nextDue=Date.now()+120000}}
+  finally{childBusy=false;childNotice();if([...entries.values()].some(x=>x.dirty))schedule(1000)}
  }
- function encodeInvite(v){return 'DD122-'+btoa(JSON.stringify(v)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+ function encodeInvite(v){
+  return 'DD122-'+btoa(JSON.stringify({apiKey:v.apiKey,url:v.url,slot:v.slot,code:v.code,expires:v.expires})).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+ }
  function decodeInvite(s){
   if(!/^DD122-[A-Za-z0-9_-]{40,1200}$/.test(s))throw Error('رمز الربط غير صالح.');
   const v=JSON.parse(atob(s.slice(6).replace(/-/g,'+').replace(/_/g,'/'))),c=config(v.apiKey,v.url);
   if(!isSlot(v.slot)||!(/^[a-f0-9]{32}$/.test(v.code))||!Number.isSafeInteger(v.expires)||v.expires<=Date.now())throw Error('رمز الربط غير صالح أو انتهت صلاحيته.');
-  return {...c,slot:v.slot,code:v.code,expires:v.expires};
+  return {...c,slot:v.slot,name:NAMES[v.slot],code:v.code,expires:v.expires};
+ }
+ async function parentData(p,token){
+  const [r,l]=await Promise.all([db(p,'reports',token),db(p,'links',token)]);
+  return {r,l};
  }
  function access(token=epoch){return token===epoch&&managerAccess()&&!el('spy-panel').hidden}
  // V1.27 — remember only the manager's refresh credential, encrypted with
  // AES-GCM using a fresh salt + IV and the verified local administrator PIN.
- // The existing child-link key, reports, DB rules, data stores and engine
- // remain independent. Stored credentials are never included in exports.
+ // Existing report paths and the encrypted manager vault remain independent
+ // of the multi-profile child credentials. No credentials enter exports.
  const vaultRaw=()=>{try{return localStorage.getItem(PARENT_VAULT_KEY)}catch{return null}};
  function followContext(token){
   const c=managerFollowContext();if(!access(token)||!c)throw Error('أعد فتح الإدارة برمزها لتذكّر الدخول.');return c
@@ -2079,9 +2181,9 @@ function createParentalSync(){
  function rememberControls(){
   const raw=vaultRaw(),saved=raw!==null;
   el('spy-saved-actions').hidden=!saved;
-  el('spy-resume').hidden=!!parent;el('spy-resume').disabled=adminBusy||!!link;
+  el('spy-resume').hidden=!!parent;el('spy-resume').disabled=adminBusy||hasLinked();
   el('spy-forget').disabled=adminBusy;
-  el('spy-remember').disabled=!!link||!managerFollowContext()||adminBusy;
+  el('spy-remember').disabled=hasLinked()||!managerFollowContext()||adminBusy;
   el('spy-log-in').disabled=adminBusy;
   el('spy-remember-state').textContent=saved?(parent?.remembered?'تذكّر الدخول مفعّل حتى '+stamp(parent.remembered.until)+'، على هذا الجهاز فقط.':'يوجد دخول محفوظ على هذا الجهاز. يمكنك استئنافه أو إلغاء تذكّره.'):'';
  }
@@ -2093,7 +2195,7 @@ function createParentalSync(){
   return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},c.key,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
  }
  async function storeRemembered(p,until,token,expected){
-  if(link)throw Error('لا يُحفظ دخول المدير على جهاز متدربة مرتبط.');
+  if(hasLinked())throw Error('لا يُحفظ دخول المدير على جهاز مرتبط بمتدرب.');
   const c=followContext(token);
   const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
   const key=await vaultKey(c,salt);
@@ -2122,12 +2224,12 @@ function createParentalSync(){
    throw Error('انتهت صلاحية الدخول المحفوظ أو تغيّر رمز الإدارة. سجّل الدخول مرة أخرى.');
   }
  }
- function showParent(p,r,l){
-  parent=p;reportList=r;linksList=l;
+ function showParent(p,data){
+  parent=p;reportList=data.r;linksList=data.l;
   el('spy-parent-login').hidden=true;el('spy-parent-logged').hidden=false;dashboard();rememberControls();
  }
  async function resumeRemembered(){
-  if(!access()||adminBusy||parent||link)return;
+  if(!access()||adminBusy||parent||hasLinked())return;
   const raw=vaultRaw();if(raw===null)return;
   const token=epoch;adminBusy=true;rememberControls();notice('جارٍ استئناف دخول المتابعة المحفوظ…');
   try{
@@ -2136,10 +2238,10 @@ function createParentalSync(){
    let a;try{a=await refresh(v,{uid:v.uid,refresh:v.refresh})}
    catch(e){if(access(token)&&[400,401,403].includes(e.status)){forgetRaw(raw);throw Error('انتهت صلاحية حساب المتابعة. سجّل الدخول مجددًا.')}throw e}
    if(!access(token)||vaultRaw()!==raw)return;
-   const [r,l]=await Promise.all([db(v,'reports',a.token),db(v,'links',a.token)]);
+   const data=await parentData(v,a.token);
    if(!access(token)||vaultRaw()!==raw)return;
    const p={apiKey:v.apiKey,url:v.url,auth:a,remembered:{raw,until:v.until}};
-   showParent(p,r,l);
+   showParent(p,data);
    // Firebase may rotate the refresh credential. Keep the original deadline.
    if(a.refresh!==v.refresh){
     try{await storeRemembered(p,v.until,token,raw)}catch{
@@ -2165,7 +2267,7 @@ function createParentalSync(){
   for(const slot of SLOTS){
    const r=reportList?.[slot],l=linksList?.[slot],section=element('section',undefined,'spy-card'),h=element('h3',NAMES[slot]);section.append(h);
    const linked=!!l?.uid,waiting=!!l&&!l.uid&&l.expires>Date.now();
-   section.append(element('p',linked?'مرتبطة بجهاز':waiting?'بانتظار إتمام الربط':'غير مرتبطة حاليًا','muted'));
+   section.append(element('p',linked?'مرتبط بجهاز':waiting?'بانتظار إتمام الربط':'غير مرتبط حاليًا','muted'));
    if(!r){section.append(element('p','لا توجد بيانات وصلت بعد؛ لا يمكن الحكم على استخدامها.','notice'));host.append(section);continue}
    const d=summarize(r.days,keys),fresh=linked&&l.uid===r.uid&&Number.isFinite(r.updatedAt)&&day(r.updatedAt)===today;
    const activeToday=summarize(r.days,[today]).active>0;
@@ -2221,9 +2323,9 @@ function createParentalSync(){
   refreshBusy=true;
   try{
    const p=await getParent(token);
-   const [r,l]=await Promise.all([db(p,'reports',p.auth.token),db(p,'links',p.auth.token)]);
+   const data=await parentData(p,p.auth.token);
    if(!access(token)||parent!==p)return;
-   reportList=r;linksList=l;dashboard();notice('تم تحديث التقارير: '+stamp(Date.now()));
+   reportList=data.r;linksList=data.l;dashboard();notice('تم تحديث التقارير: '+stamp(Date.now()));
   }catch(e){if(access(token))notice('لم يتم تحديث التقارير. تحقق من الإنترنت والصلاحيات. البيانات المعروضة قديمة.')}
   finally{if(access(token))refreshBusy=false}
  }
@@ -2243,16 +2345,16 @@ function createParentalSync(){
   notice('أُلغي تذكّر الدخول على هذا الجهاز فقط. سجّل الدخول مجددًا عند الحاجة.');
  };
  el('spy-login').onsubmit=async e=>{
-  e.preventDefault();if(!access()||adminBusy||parent)return;const token=epoch,wantsRemember=!link&&el('spy-remember').checked,previousVault=vaultRaw();adminBusy=true;
+  e.preventDefault();if(!access()||adminBusy||parent)return;const token=epoch,wantsRemember=!hasLinked()&&el('spy-remember').checked,previousVault=vaultRaw();adminBusy=true;
   const password=el('spy-password').value;el('spy-password').value='';rememberControls();notice('جارٍ التحقق من الاتصال…');
   try{
    const c=config(el('spy-api').value,el('spy-url').value);await requirePrivate(c);
    if(!access(token))return;
    const a=await authCall(c,'signInWithPassword',{email:el('spy-email').value.trim(),password});
    if(!access(token))return;
-   const [r,l]=await Promise.all([db(c,'reports',a.token),db(c,'links',a.token)]);
+   const data=await parentData(c,a.token);
    if(!access(token))return;
-   write(CONFIG,c);const p={...c,auth:a};showParent(p,r,l);
+   write(CONFIG,c);const p={...c,auth:a};showParent(p,data);
    // A successful explicit sign-in replaces any older remembered account.
    let expected=previousVault;
    if(expected!==null){if(!forgetRaw(expected)){notice('تم الدخول، لكن تعذر حذف الدخول المحفوظ السابق.');return}expected=null}
@@ -2264,25 +2366,26 @@ function createParentalSync(){
   }catch(e){if(access(token))notice(e.message||'تعذر تسجيل الدخول.')}
   finally{if(access(token)){adminBusy=false;rememberControls()}}
  };
- el('spy-refresh').onclick=()=>void loadDashboard();
+ el('spy-refresh').onclick=()=>{if(!adminBusy)void loadDashboard()};
  el('spy-period').onchange=()=>{if(access()&&parent)dashboard()};
+ el('spy-slot').onchange=()=>{el('spy-code').value=''};
  el('spy-generate').onclick=async()=>{
-  if(!access()||!parent||adminBusy)return;const token=epoch,slot=el('spy-slot').value;
-  if(!isSlot(slot)||!confirm('إنشاء رمز جديد لـ'+NAMES[slot]+'؟ سيُلغى ربط الجهاز السابق لهذا الاسم، دون حذف أي نتائج محلية.'))return;
+  if(!access()||!parent||adminBusy)return;const token=epoch,slot=el('spy-slot').value,name=NAMES[slot];
+  if(!name||!isSlot(slot)||!confirm('إنشاء رمز جديد لـ'+name+'؟ سيُلغى ربط الجهاز السابق لهذا الاسم، دون حذف أي نتائج محلية.'))return;
   adminBusy=true;el('spy-code').value='';
   try{
-   const p=await getParent(token),code=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join(''),expires=Date.now()+30*60000;
+   const p=await getParent(token),code=randomHex(),expires=Date.now()+30*60000;
    await db(p,'links/'+slot,p.auth.token,'PUT',{uid:'',code,expires});
    if(!access(token))return;
-   el('spy-code').value=encodeInvite({apiKey:p.apiKey,url:p.url,slot,code,expires});
-   notice('رمز خاص صالح لمدة 30 دقيقة ولمرة واحدة. انسخه إلى جهاز '+NAMES[slot]+'.');void loadDashboard(token);
-  }catch(e){if(access(token))notice('تعذر إنشاء رمز. تحقق من الإنترنت والقواعد.')}
+   el('spy-code').value=encodeInvite({apiKey:p.apiKey,url:p.url,slot,name,code,expires});
+   notice('رمز خاص صالح لمدة 30 دقيقة ولمرة واحدة. انسخه إلى الملف النشط باسم '+name+'.');void loadDashboard(token);
+  }catch(e){if(access(token))notice(LEGACY.includes(slot)?'تعذر إنشاء رمز. تحقق من الإنترنت والقواعد.':'تعذر إنشاء رمز لهذا الاسم. تأكد من نشر قواعد Firebase V1.29 مرة واحدة ثم أعد المحاولة.')}
   finally{if(access(token))adminBusy=false}
  };
  el('spy-copy').onclick=async()=>{if(!access()||!parent||!el('spy-code').value)return;try{await navigator.clipboard.writeText(el('spy-code').value);if(access())notice('نُسخ رمز الربط.')}catch{el('spy-code').select();notice('انسخ النص يدويًا.')}};
  el('spy-revoke').onclick=async()=>{
   if(!access()||!parent||adminBusy)return;const slot=el('spy-slot').value,token=epoch;
-  if(!isSlot(slot)||!confirm('إيقاف الربط عن '+NAMES[slot]+'؟ ستبقى البيانات المحلية والتقرير الأخير.'))return;
+  if(!NAMES[slot]||!isSlot(slot)||!confirm('إيقاف الربط عن '+NAMES[slot]+'؟ ستبقى البيانات المحلية والتقرير الأخير.'))return;
   adminBusy=true;el('spy-code').value='';
   try{const p=await getParent(token);await db(p,'links/'+slot,p.auth.token,'DELETE');if(access(token))void loadDashboard(token)}
   catch(e){if(access(token))notice('تعذر إيقاف الربط.')}
@@ -2290,46 +2393,61 @@ function createParentalSync(){
  };
  el('spy-delete-report').onclick=async()=>{
   if(!access()||!parent||adminBusy)return;const slot=el('spy-slot').value,token=epoch;
-  if(!isSlot(slot)||!confirm('إيقاف الربط ومسح تقرير '+NAMES[slot]+' من السحابة فقط؟ لن تُمس البطاقات أو النتائج المحلية.'))return;
+  if(!NAMES[slot]||!isSlot(slot)||!confirm('إيقاف الربط ومسح تقرير '+NAMES[slot]+' من السحابة فقط؟ لن تُمس البطاقات أو النتائج المحلية.'))return;
   adminBusy=true;
   try{const p=await getParent(token);await db(p,'links/'+slot,p.auth.token,'DELETE');if(!access(token))return;await db(p,'reports/'+slot,p.auth.token,'DELETE');if(access(token))void loadDashboard(token)}
   catch(e){if(access(token))notice('تعذر إكمال الحذف السحابي. تحقق من حالة الربط.')}
   finally{if(access(token))adminBusy=false}
  };
  el('spy-pair').onclick=async()=>{
-  if(!access()||adminBusy||link)return;const token=epoch;let created=null;adminBusy=true;
+  if(!access()||adminBusy||parent)return;reconcile();
+  if(entries.has(profile().id)){notice('هذا الملف مرتبط بالفعل.');return}
+  const token=epoch;adminBusy=true;let claimed=false;childNotice();
   try{
    const inv=decodeInvite(el('spy-invite').value.trim()),who=profile();
-   if(appearanceRole(who)!==inv.slot)throw Error('اختر متدربة '+NAMES[inv.slot]+' الصحيحة أولًا. يمكن للمدير تصحيح هوية المظهر.');
+   if([...entries.values()].some(e=>e.l.slot===inv.slot))throw Error('هذا الاسم مربوط بملف آخر على الجهاز؛ اختر الملف الصحيح.');
+   const knownName=SLOTS.find(slot=>sameName(who.name,NAMES[slot]));
+   if(knownName&&knownName!==inv.slot||(LEGACY.includes(inv.slot)?appearanceRole(who)!==inv.slot:!sameName(who.name,inv.name)))throw Error('اختر الملف النشط باسم '+inv.name+' المطابق لرمز الربط أولًا.');
    if(!confirm('ربط ملف '+who.name+' مع متابعة الأب؟ سيتم إرسال إحصاءات النتائج المحفوظة ونشاط التدريب فقط، دون أي أصوات أو نصوص.'))return;
+   if(vaultRaw()!==null){if(!confirm('سيُلغى تذكّر دخول المدير على هذا الجهاز المشترك، دون إلغاء ربط أي متدرب. هل تتابع؟'))return;if(!eraseParentVault())throw Error('تعذر إزالة الدخول المحفوظ بأمان.')}
+   const key=LINK_PREFIX+who.id;
+   if(localStorage.getItem(key)!==null)throw Error('يوجد ربط محلي لهذا الملف. حدّث الصفحة أو أوقف الربط منه أولًا.');
+   // Detect storage failure before consuming an invitation.
+   const probe=LINK_PREFIX+'probe_'+randomHex();write(probe,{probe:true});localStorage.removeItem(probe);
    el('spy-invite').value='';await requirePrivate(inv);if(!access(token)||profile()!==who)return;
    const a=await authCall(inv,'signUp',{});if(!access(token)||profile()!==who)return;
-   // Verify that this anonymous writer cannot read any reports or invitations.
    for(const path of ['reports','links','reports/'+inv.slot,'links/'+inv.slot]){
     let denied=false;try{await db(inv,path,a.token)}catch(e){if(e.status===401||e.status===403)denied=true;else throw e}
     if(!denied)throw Error('صلاحيات جهاز المتدرب غير آمنة. تحقق من القواعد.');
    }
-   if(!access(token)||profile()!==who)return;
-   created={apiKey:inv.apiKey,url:inv.url,slot:inv.slot,profileId:who.id,uid:a.uid,refresh:a.refresh,pairedAt:Date.now(),lastOpen:Date.now(),lastPractice:0,stats:{}};
-   // Claim the one-use invite before saving local credentials.
-   await db(inv,'links/'+inv.slot,a.token,'PUT',{uid:a.uid,code:inv.code,expires:inv.expires});
-   // The pairing was authorized while admin was open; retain completed link.
-   write(KEY,created);link=created;childAuth=a;dirty=true;version++;lastSync=0;lastSyncError='';childNotice();schedule(1000);
-   if(access(token))notice('تم الربط. ستصل الإحصاءات عند توفر اتصال.');
-  }catch(e){if(access(token))notice(e.message||'تعذر الربط.')}
-  finally{if(access(token))adminBusy=false}
+   if(!access(token)||profile()!==who||localStorage.getItem(key)!==null)return;
+   const created={apiKey:inv.apiKey,url:inv.url,slot:inv.slot,name:inv.name,profileId:who.id,uid:a.uid,refresh:a.refresh,pairedAt:Date.now(),lastOpen:Date.now(),lastPractice:0,stats:{}};
+   await db(inv,'links/'+inv.slot,a.token,'PUT',{uid:a.uid,code:inv.code,expires:inv.expires});claimed=true;
+   // Pairing was explicitly authorized; retain completed link even if panel closed.
+   if(localStorage.getItem(key)!==null)throw Error('تغير الربط أثناء العملية.');
+   write(key,created);const e=entry(created,key);e.auth=a;entries.set(who.id,e);childNotice();schedule(1000);
+   if(access(token))notice('تم ربط '+who.name+'. يمكنك اختيار متدرب آخر وربطه دون إلغاء الربط الحالي.');
+  }catch(err){if(access(token))notice(claimed?'تم استهلاك الرمز لكن تعذر حفظه محليًا. ألغ الربط لهذا الاسم من لوحة المدير ثم أنشئ رمزًا جديدًا.':err.message||'تعذر الربط.')}
+  finally{if(access(token)){adminBusy=false;childNotice();rememberControls()}}
  };
  el('spy-unpair').onclick=()=>{
-  if(!access()||!link||!confirm('إيقاف الإرسال من هذا الجهاز؟ سيبقى التدريب والنتائج محفوظة محليًا. ألغ الربط أيضًا من هاتف المدير لتعطيل الحساب السحابي.'))return;
-  try{localStorage.removeItem(KEY);link=null;childAuth=null;dirty=false;version++;if(syncTimer!==null)clearTimeout(syncTimer);syncTimer=null;childNotice();notice('أُوقف الإرسال محليًا.')}catch{notice('تعذر إيقاف الربط محليًا.')}
+  if(!access()||adminBusy)return;reconcile();const e=entries.get(profile().id);if(!e||!confirm('إيقاف الإرسال لهذا الملف فقط ('+e.l.name+')؟ ستبقى النتائج محفوظة. ألغ الربط أيضًا من هاتف المدير لتعطيل الحساب السحابي.'))return;
+  try{
+   // Prevent a retained legacy credential from reappearing after deletion.
+   const old=validLink(read(KEY));if(old?.profileId===e.l.profileId)localStorage.removeItem(KEY);
+   localStorage.removeItem(e.key);entries.delete(e.l.profileId);childNotice();rememberControls();notice('أُوقف الإرسال لهذا المتدرب فقط. بقية الروابط محفوظة.');
+  }catch{notice('تعذر إيقاف الربط محليًا.')}
  };
  // A report only leaves when the app is open and network available. No background
  // service worker, notification, mic access, location access or remote control.
- window.addEventListener('online',()=>{if(link){dirty=true;version++;schedule(1000)}});
- window.addEventListener('storage',e=>{if(e.key===PARENT_VAULT_KEY&&(!el('spy-panel').hidden||parent))locked()});
+ window.addEventListener('online',()=>{reconcile();for(const e of entries.values()){e.dirty=true;e.version++}schedule(1000)});
+ window.addEventListener('storage',e=>{
+  if(e.key===PARENT_VAULT_KEY&&(!el('spy-panel').hidden||parent))locked();
+  if(e.key===null||e.key===KEY||e.key?.startsWith(LINK_PREFIX)){reconcile();childNotice();if(hasLinked()&&parent)locked();schedule(1000)}
+ });
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){touchOpen();childNotice()}});
- setInterval(()=>{if(parent&&access())void loadDashboard();if(link&&dirty)schedule()},60000);
- touchOpen();childNotice();
+ setInterval(()=>{if(parent&&access()&&!adminBusy)void loadDashboard();reconcile();if([...entries.values()].some(e=>e.dirty))schedule()},60000);
+ reconcile();touchOpen();childNotice();schedule(1000);
  return {event:recordEvent,open:()=>{touchOpen();childNotice()},render,lock:locked};
 }
 // END DD_PARENTAL

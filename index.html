@@ -160,7 +160,7 @@ input[type=checkbox],input[type=range]{box-shadow:none}
 <p id="boot-status" class="notice" role="status">جارٍ فتح بيانات التطبيق والتحقق منها…</p>
 <p id="storage-error" class="notice" role="alert" hidden></p>
 <div id="app-content" hidden>
-<header><div><div class="brand" dir="ltr">DEUTSCH DRILL</div><h1><span id="active-name">Ramadan</span> <span class="version">V1.28</span></h1></div><div class="profile"><select id="profile" aria-label="المتدرب"></select></div></header>
+<header><div><div class="brand" dir="ltr">DEUTSCH DRILL</div><h1><span id="active-name">Ramadan</span> <span class="version">V1.29</span></h1></div><div class="profile"><select id="profile" aria-label="المتدرب"></select></div></header>
 <nav aria-label="التنقل"><button class="active" id="tab-practice">التدريب</button><button id="tab-library">المكتبة</button><button id="tab-settings">الإعدادات</button></nav>
 <p id="spy-disclosure" class="notice" role="status" hidden></p>
 <section id="practice">
@@ -301,7 +301,7 @@ input[type=checkbox],input[type=range]{box-shadow:none}
           <label>بريد حساب المتابعة<input id="spy-email" dir="ltr" type="email" autocomplete="username" required></label>
           <label>كلمة مرور حساب المتابعة<input id="spy-password" type="password" dir="ltr" autocomplete="current-password" required></label>
           <label class="check"><input id="spy-remember" type="checkbox" autocomplete="off"> تذكّر تسجيل الدخول على هذا الجهاز (30 يومًا)</label>
-          <p class="muted">فعّل الخيار على هاتف المدير الخاص والمقفل فقط. لا يُتاح على جهاز مرتبط بمتدربة. تُحفظ جلسة مشفّرة برمز الإدارة، وليس كلمة مرور Firebase. سيظل رمز الإدارة مطلوبًا.</p>
+          <p class="muted">فعّل الخيار على هاتف المدير الخاص والمقفل فقط. لا يُتاح على جهاز مرتبط بأي متدرب. تُحفظ جلسة مشفّرة برمز الإدارة، وليس كلمة مرور Firebase. سيظل رمز الإدارة مطلوبًا.</p>
           <button type="submit" class="primary" id="spy-log-in">دخول المتابعة</button>
         </form>
       </details>
@@ -312,23 +312,23 @@ input[type=checkbox],input[type=range]{box-shadow:none}
       <details>
         <summary>ربط الأجهزة وإدارة التقارير</summary>
         <div class="stack" style="margin-top:10px">
-          <label>المتدربة<select id="spy-slot"><option value="shams">شمس</option><option value="roua">رؤى</option><option value="nada">ندى</option></select></label>
+          <label>المتدرب<select id="spy-slot"><option value="shams">شمس</option><option value="roua">رؤى</option><option value="nada">ندى</option><option value="hassan">حسن</option><option value="layan">ليان</option><option value="sham">شام</option></select></label>
           <button type="button" id="spy-generate">إنشاء رمز ربط مؤقت</button>
           <label>رمز خاص صالح لمرة واحدة<textarea id="spy-code" dir="ltr" rows="3" readonly></textarea></label>
           <button type="button" id="spy-copy">نسخ رمز الربط</button>
-          <button type="button" id="spy-revoke" class="ghost">إيقاف الربط عن هذه المتدربة</button>
-          <button type="button" id="spy-delete-report" class="ghost">إيقاف الربط ومسح تقريرها السحابي</button>
+          <button type="button" id="spy-revoke" class="ghost">إيقاف الربط عن هذا المتدرب</button>
+          <button type="button" id="spy-delete-report" class="ghost">إيقاف الربط ومسح تقريره السحابي</button>
         </div>
       </details>
     </div>
     <details>
-      <summary>هاتف المتدربة · ربط هذا الجهاز</summary>
+      <summary>جهاز المتدرب · ربط الملف النشط</summary>
       <div class="stack" style="margin-top:10px">
         <p id="spy-child-state" class="muted" role="status"></p>
         <label>رمز الربط من المدير<textarea id="spy-invite" dir="ltr" rows="3" spellcheck="false" autocomplete="off"></textarea></label>
         <button type="button" id="spy-pair">ربط الملف النشط</button>
-        <button type="button" id="spy-unpair" class="ghost">إيقاف الإرسال من هذا الجهاز</button>
-        <p class="muted">اختر الملف الصحيح أولًا. لا تُحذف البيانات عند الربط أو الإلغاء. ستظهر للمتدربة عبارة توضح أن المتابعة مفعّلة.</p>
+        <button type="button" id="spy-unpair" class="ghost">إيقاف الإرسال لهذا الملف فقط</button>
+        <p class="muted">اختر اسم المتدرب الصحيح من القائمة أعلى التطبيق أولًا. لكل ملف رمز مستقل؛ يمكن ربط عدة متدربين على الكمبيوتر نفسه. لا تُحذف النتائج عند الربط أو الإلغاء. تظهر لكل متدرب عبارة توضّح حالة المتابعة.</p>
       </div>
     </details>
     <p id="spy-message" class="notice" role="status" aria-live="polite"></p>
