@@ -850,7 +850,20 @@ function releaseReference(){
 }
 // V1.29: protect the very first syllable of synthetic speech. No changes to
 // the card, IPA, original MP3, scoring, or persisted learner state.
-let dd129Lead=null,dd129Utterance=null,dd129Immediate=false;
+let dd129Lead=null,dd129Utterance=null,dd129Immediate=false,dd129SpeechTimer=null;
+// V1.29.1: some German system voices ignore the token "Oh" completely.
+// A standalone German "O" is homophonous (/oː/). Substitute only in the
+// playback input, never in the card, target or stored history.
+function dd129OhAlias(text){
+ return text.replace(/(^|[^\p{L}\p{M}\p{N}_])([Oo])h(?=$|[^\p{L}\p{M}\p{N}_])/gu,'$1O');
+}
+function dd129ClearSpeechTimer(){if(dd129SpeechTimer!==null){clearTimeout(dd129SpeechTimer);dd129SpeechTimer=null}}
+function dd129SpeechDeadline(text,rate){
+ const words=(text.match(/[\p{L}\p{N}]+/gu)||[]).length;
+ // A short word has 7 seconds, and longer sentences are allowed much more
+ // time, including slow speed, pauses, and the engine's own startup.
+ return Math.max(7000,Math.ceil(5000+(words*900+text.length*45)/Math.max(.5,Number(rate)||1)));
+}
 function dd129StopLead(){
  const lead=dd129Lead;dd129Lead=null;if(!lead)return;
  clearTimeout(lead.timer);
@@ -861,7 +874,8 @@ function dd129SpeechText(text){
  // A short standalone German interjection can be swallowed by a voice when
  // treated as part of the following clause. Give it its own prosodic boundary.
  // This is a playback-only string; all lexical content is unchanged.
- return text.replace(/^(\s*(?:[„“”«»"']\s*)?(?:oh|ach|ah|aha|na|hm|hmm|äh|ähm|tja|oje|ups|wow))\s*,(?=\s|$)/iu,'$1!');
+ const phrased=text.replace(/^(\s*(?:[„“”«»"']\s*)?(?:oh|ach|ah|aha|na|hm|hmm|äh|ähm|tja|oje|ups|wow))\s*,(?=\s|$)/iu,'$1!');
+ const spoken=dd129OhAlias(phrased);return /^[\s]*[Oo]h[\s]*$/u.test(text)?'O!':spoken;
 }
 function dd129LeadIn(token,run,automatic){
  // Wake the output path without saying a dummy word or changing the volume of
@@ -887,8 +901,8 @@ function dd129LeadIn(token,run,automatic){
   dd129Lead=null;run();
  }
 }
-function finishSpeech(token){if(token!==speechToken)return;dd129Utterance=null;dd129StopLead();speechPlaying=false;renderDock()}
-function cancelSpeech(){cancelAutoAdvance();speechToken++;releaseReference();dd129StopLead();const running=dd129Utterance;dd129Utterance=null;try{const synth=window.speechSynthesis;if(synth&&(running||synth.speaking||synth.pending))synth.cancel()}catch{}speechPlaying=false;renderDock()}
+function finishSpeech(token){if(token!==speechToken)return;dd129ClearSpeechTimer();dd129Utterance=null;dd129StopLead();speechPlaying=false;renderDock()}
+function cancelSpeech(){cancelAutoAdvance();speechToken++;dd129ClearSpeechTimer();releaseReference();dd129StopLead();const running=dd129Utterance;dd129Utterance=null;try{const synth=window.speechSynthesis;if(synth&&(running||synth.speaking||synth.pending))synth.cancel()}catch{}speechPlaying=false;renderDock()}
 function playReference(count,automatic=false){
  if(phase!=='idle'||!reference)return;
  silence();$('audio').pause();cancelSpeech();const token=speechToken;
@@ -919,8 +933,16 @@ function speak(text,count=1,automatic=false){
    dd129Utterance=u;
    let listenStarted=performance.now();
    u.onstart=()=>{if(token===speechToken&&dd129Utterance===u)listenStarted=performance.now()};
-   u.onend=()=>{if(token!==speechToken||dd129Utterance!==u)return;dd129Utterance=null;dd129StopLead();spy?.event('listen',who,(performance.now()-listenStarted)/1000);if(n>1)setTimeout(()=>once(n-1),300);else finishSpeech(token)};
+   u.onend=()=>{if(token!==speechToken||dd129Utterance!==u)return;dd129ClearSpeechTimer();dd129Utterance=null;dd129StopLead();spy?.event('listen',who,(performance.now()-listenStarted)/1000);if(n>1)setTimeout(()=>once(n-1),300);else finishSpeech(token)};
    u.onerror=e=>{if(token!==speechToken||dd129Utterance!==u)return;const delayed=!!dd129Lead;finishSpeech(token);if(e.error==='not-allowed'&&delayed)dd129Immediate=true;if(e.error!=='interrupted'&&e.error!=='canceled')status(e.error==='not-allowed'?'تعذر بدء الاستماع. اضغط «استمع» مرة أخرى على هذا الجهاز.':'تعذر تشغيل الصوت الألماني. تحقق من أصوات الجهاز.')};
+   // Upper bound even when a broken system voice emits neither end nor error.
+   // Do not count this as an actual completed listen or run another repetition.
+   dd129ClearSpeechTimer();
+   dd129SpeechTimer=setTimeout(()=>{
+    if(token!==speechToken||dd129Utterance!==u)return;
+    finishSpeech(token);try{synth.cancel()}catch{}
+    status('توقف الصوت الآلي دون إشارة انتهاء. اضغط «استمع» للمحاولة مجددًا.');
+   },dd129SpeechDeadline(spoken,u.rate));
    synth.speak(u);
   }catch(e){if(token===speechToken){finishSpeech(token);status('تعذر تشغيل الصوت الألماني. تحقق من أصوات الجهاز.')}}
  }
@@ -1747,7 +1769,7 @@ function download(name,data,compact=false){const blob=new Blob([JSON.stringify(d
 async function makeLessonExport(items,{audit=false,compress=false,scope='all',allowed=()=>true,onProgress=()=>{}}={}){
  const encoder=new TextEncoder(),count=items.length;
  if(!count)throw Error('لا توجد بطاقات في النطاق المختار.');
- const header=audit?JSON.stringify({format:'deutsch-drill-ipa-audit-v1',scope,count,appVersion:'V1.29',targetMode:'effective',standardVariants:dd126VariantsOn,lexicalCorrections:dd124TargetsOn,exportedAt:new Date().toISOString()}).slice(0,-1)+',"lessons":[':'{"format":"deutsch-drill-pack-v1","lessons":[';
+ const header=audit?JSON.stringify({format:'deutsch-drill-ipa-audit-v1',scope,count,appVersion:'V1.29.1',targetMode:'effective',standardVariants:dd126VariantsOn,lexicalCorrections:dd124TargetsOn,exportedAt:new Date().toISOString()}).slice(0,-1)+',"lessons":[':'{"format":"deutsch-drill-pack-v1","lessons":[';
  let index=0,opened=false,closed=false;
  const stream=new ReadableStream({
   async pull(controller){
