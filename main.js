@@ -804,6 +804,38 @@ function tone(freq,delay,duration,volume=.04){if(!profile().sound||!fx||fx.state
 function animateScore(n,goal){const token=++animation,start=performance.now(),duration=250;for(let j=0;j<3;j++)tone(250+j*n*.65,j*.06,.055,.018);const notes=n>=goal?[523,659,784,1047]:n>=80?[523,659,784]:n>=70?[440,587]:[392,494];notes.forEach((f,j)=>tone(f,.19+j*.075,.11));return new Promise(resolve=>{function frame(now){if(token!==animation){resolve();return}const t=Math.min(1,(now-start)/duration);gauge(Math.round(n*(1-(1-t)**2)));if(t<1)requestAnimationFrame(frame);else resolve()}requestAnimationFrame(frame);setTimeout(()=>{if(token===animation)gauge(n);resolve()},350)})}
 // Human reference audio is private, local, and stored separately from profile history.
 let referenceDBPromise=null,reference=null,referenceLoading=false,referenceRequest=0,activeReference=null;
+// V1.29.2: opt-in, local, non-destructive playback clarity for reference audio.
+// No writes to clips, catalog, profiles, attempts, or parental monitoring.
+const DD1292_CLARITY_KEY='dd1292-human-playback-clarity';
+let dd1292Clarity=false;
+try{dd1292Clarity=localStorage.getItem(DD1292_CLARITY_KEY)==='1'}catch{}
+function dd1292RenderClarity(){
+ const b=$('listen-clarity');if(!b)return;
+ b.hidden=!reference;b.disabled=phase!=='idle';
+ b.setAttribute('aria-pressed',String(dd1292Clarity));
+ b.textContent='رفع وضوح الكلمات الخافتة: '+(dd1292Clarity?'مفعّل':'متوقف');
+}
+function dd1292SetClarity(){
+ if(phase!=='idle'||speechPlaying||!reference)return;
+ dd1292Clarity=!dd1292Clarity;
+ try{localStorage.setItem(DD1292_CLARITY_KEY,dd1292Clarity?'1':'0')}catch{}
+ dd1292RenderClarity();
+}
+function dd1292AttachClarity(player){
+ const AudioCtx=window.AudioContext||window.webkitAudioContext;
+ if(!AudioCtx)return null;
+ let ctx=null;
+ try{
+  ctx=new AudioCtx();
+  // Moderate compression and makeup gain; no pitch, speed, EQ, or file changes.
+  const source=ctx.createMediaElementSource(player),comp=ctx.createDynamicsCompressor(),gain=ctx.createGain(),lim=ctx.createDynamicsCompressor();
+  comp.threshold.value=-27;comp.knee.value=18;comp.ratio.value=3.5;comp.attack.value=.008;comp.release.value=.18;
+  gain.gain.value=2.4;
+  lim.threshold.value=-4;lim.knee.value=2;lim.ratio.value=15;lim.attack.value=.003;lim.release.value=.10;
+  source.connect(comp);comp.connect(gain);gain.connect(lim);lim.connect(ctx.destination);
+  return ctx;
+ }catch{try{ctx?.close()?.catch(()=>{})}catch{}return null}
+}
 function referenceDB(){
  if(!referenceDBPromise)referenceDBPromise=new Promise((resolve,reject)=>{
   const req=indexedDB.open('deutsch-drill-reference-audio',1);
@@ -835,7 +867,7 @@ async function storeReferences(clips){
 function renderReference(){
  const ready=!!reference;const label=$('reference-source');
  label.textContent=referenceLoading?'جارٍ التحقق من الصوت الأصلي…':ready?'🎧 الصوت البشري الأصلي · '+reference.source:'الصوت الآلي';
- label.classList.toggle('good',ready);$('listen-tts').hidden=!ready;$('listen-tts').disabled=phase!=='idle';
+ label.classList.toggle('good',ready);$('listen-tts').hidden=!ready;$('listen-tts').disabled=phase!=='idle';dd1292RenderClarity();
  $('listen').disabled=phase!=='idle'||referenceLoading;renderDock();
 }
 async function refreshReference(){
@@ -846,7 +878,7 @@ async function refreshReference(){
 }
 function releaseReference(){
  if(!activeReference)return;
- const {player,url}=activeReference;activeReference=null;player.onended=null;player.onerror=null;player.pause();player.removeAttribute('src');player.load();URL.revokeObjectURL(url);
+ const {player,url,clarityContext,clarityTimer}=activeReference;activeReference=null;clearTimeout(clarityTimer);player.onended=null;player.onerror=null;player.pause();player.removeAttribute('src');player.load();URL.revokeObjectURL(url);try{clarityContext?.close()?.catch(()=>{})}catch{}
 }
 // V1.29: protect the very first syllable of synthetic speech. No changes to
 // the card, IPA, original MP3, scoring, or persisted learner state.
@@ -903,17 +935,37 @@ function dd129LeadIn(token,run,automatic){
 }
 function finishSpeech(token){if(token!==speechToken)return;dd129ClearSpeechTimer();dd129Utterance=null;dd129StopLead();speechPlaying=false;renderDock()}
 function cancelSpeech(){cancelAutoAdvance();speechToken++;dd129ClearSpeechTimer();releaseReference();dd129StopLead();const running=dd129Utterance;dd129Utterance=null;try{const synth=window.speechSynthesis;if(synth&&(running||synth.speaking||synth.pending))synth.cancel()}catch{}speechPlaying=false;renderDock()}
-function playReference(count,automatic=false){
+function playReference(count,automatic=false,plainFallback=false){
  if(phase!=='idle'||!reference)return;
  silence();$('audio').pause();cancelSpeech();const token=speechToken;
  const who=profile();
- const url=URL.createObjectURL(reference.blob),player=new Audio(url);activeReference={player,url};speechPlaying=true;renderDock();
+ const url=URL.createObjectURL(reference.blob);
+ let player=new Audio(url),clarityContext=null;
+ if(dd1292Clarity&&!plainFallback){
+  clarityContext=dd1292AttachClarity(player);
+  // A failed MediaElementSource attach can disconnect the original element.
+  // Always make a new ordinary element on failure rather than risk silence.
+  if(!clarityContext){player.removeAttribute('src');player.load();player=new Audio(url)}
+ }
+ const handle={player,url,clarityContext,clarityTimer:null,remaining:count,fallback:null};activeReference=handle;speechPlaying=true;renderDock();
+ if(clarityContext){
+  let fallbackStarted=false;
+  const fallback=()=>{
+   if(fallbackStarted||activeReference!==handle||token!==speechToken)return;
+   fallbackStarted=true;releaseReference();finishSpeech(token);
+   status('لم يتوفر تحسين الوضوح؛ سيُشغّل التسجيل الأصلي دون تغيير.');
+   playReference(handle.remaining,automatic,true);
+  };
+  handle.fallback=fallback;
+  try{clarityContext.resume().catch(fallback);handle.clarityTimer=setTimeout(()=>{if(clarityContext.state!=='running')fallback()},800)}
+  catch{fallback();return}
+ }
  const failed=e=>{if(token!==speechToken)return;releaseReference();finishSpeech(token);status(automatic&&e?.name==='NotAllowedError'?'تعذر بدء الاستماع تلقائيًا. اضغط «استمع» على هذا الجهاز.':'تعذر تشغيل التسجيل الأصلي. يمكنك اختيار الصوت الآلي.')};
  function once(n){
   if(token!==speechToken||phase!=='idle'||n<1)return;
-  player.currentTime=0;player.playbackRate=profile().speed;player.preservesPitch=true;
+  handle.remaining=n;player.currentTime=0;player.playbackRate=profile().speed;player.preservesPitch=true;
   const listenStarted=performance.now();
-  player.onended=()=>{if(token!==speechToken)return;spy?.event('listen',who,(performance.now()-listenStarted)/1000);if(n>1)setTimeout(()=>once(n-1),300);else{releaseReference();finishSpeech(token)}};
+  player.onended=()=>{if(token!==speechToken)return;if(clarityContext&&clarityContext.state!=='running'){handle.fallback?.();return}spy?.event('listen',who,(performance.now()-listenStarted)/1000);if(n>1)setTimeout(()=>once(n-1),300);else{releaseReference();finishSpeech(token)}};
   player.onerror=failed;player.play().catch(failed);
  }
  once(count);
@@ -1189,6 +1241,7 @@ $('prev').onclick=()=>{const g=group();choose(g.items[g.items.findIndex(x=>x.id=
 $('next').onclick=forward;$('skip').onclick=forward;$('reward-library').onclick=()=>showTab('library');
 $('review').onclick=()=>{choose(group().items.find(x=>!attained(x))||group().items[0])};
 $('next-lesson').onclick=()=>{const g=groups(),next=g[g.findIndex(x=>x.key===group().key)+1];if(next)choose(next.items.find(x=>!attained(x))||next.items[0])};
+if($('listen-clarity'))$('listen-clarity').onclick=dd1292SetClarity;
 $('listen').onclick=()=>{scrollPanel('prompt-panel');if(reference)playReference(profile().repeats);else speak(current.text,profile().repeats)};$('listen-tts').onclick=()=>{scrollPanel('prompt-panel');speak(current.text,profile().repeats)};$('listen-stop').onclick=cancelSpeech;
 function workerScorer(onProgress){
  return new Promise((resolve,reject)=>{
@@ -1769,7 +1822,7 @@ function download(name,data,compact=false){const blob=new Blob([JSON.stringify(d
 async function makeLessonExport(items,{audit=false,compress=false,scope='all',allowed=()=>true,onProgress=()=>{}}={}){
  const encoder=new TextEncoder(),count=items.length;
  if(!count)throw Error('لا توجد بطاقات في النطاق المختار.');
- const header=audit?JSON.stringify({format:'deutsch-drill-ipa-audit-v1',scope,count,appVersion:'V1.29.1',targetMode:'effective',standardVariants:dd126VariantsOn,lexicalCorrections:dd124TargetsOn,exportedAt:new Date().toISOString()}).slice(0,-1)+',"lessons":[':'{"format":"deutsch-drill-pack-v1","lessons":[';
+ const header=audit?JSON.stringify({format:'deutsch-drill-ipa-audit-v1',scope,count,appVersion:'V1.29.2',targetMode:'effective',standardVariants:dd126VariantsOn,lexicalCorrections:dd124TargetsOn,exportedAt:new Date().toISOString()}).slice(0,-1)+',"lessons":[':'{"format":"deutsch-drill-pack-v1","lessons":[';
  let index=0,opened=false,closed=false;
  const stream=new ReadableStream({
   async pull(controller){
