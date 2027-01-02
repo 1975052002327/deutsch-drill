@@ -451,20 +451,37 @@ function dd1293AllophoneOptions(w,text){
     || p.nucleus&&lower.includes('ä')&&p.ipa==='ɛː'&&alt==='eː'
     || p.nucleus&&i===flat.length-1&&lower.endsWith('e')&&[0,null].includes(s.stress)&&((['e','eː'].includes(p.ipa)&&alt==='ə')||(p.ipa==='ə'&&['e','eː'].includes(alt)))
     || !p.nucleus&&i===flat.length-1&&lower.endsWith('ig')&&(DD124_IG.has(lower)||DD126_IG_MORE.has(lower))&&((p.ipa==='ç'&&alt==='k')||(p.ipa==='k'&&alt==='ç'))
-    || !p.nucleus&&i===0&&DD126_CH.get(lower)?.includes(p.ipa)&&DD126_CH.get(lower)?.includes(alt);
+    || !p.nucleus&&i===0&&DD126_CH.get(lower)?.includes(p.ipa)&&DD126_CH.get(lower)?.includes(alt)
+    || p.nucleus&&p.ipa.endsWith('ɐ')&&p.ipa.length>1&&DE_RHOTICS.some(r=>alt===p.ipa.slice(0,-1)+r);
    if(!safe)continue;
    const v=structuredClone(w.syllables),q=v[si].phones[pi],previous=q.ipa;
    q.ipa=alt;q.alts=q.alts.filter(a=>a[0]!==alt&&a[0]!==previous);
    forms.push(v);
   }
  }
+ // A fully syllabic final sonorant replaces the complete unstressed
+ // schwa+sonorant syllable, never a stressed vowel or a whole word.
+ const last=w.syllables.at(-1),q=last?.phones;
+ if(w.syllables.length>1&&last?.stress===0&&/(?:en|em|el)$/u.test(lower)&&q?.length===2&&q[0].ipa==='ə'&&q[0].nucleus&&q[0].alts?.some(a=>a[0]==='')&&['n','m','l'].includes(q[1].ipa)&&!q[1].nucleus&&q[1].alts?.some(a=>a[0]===q[1].ipa+'̩')){
+  const v=structuredClone(w.syllables),end=v.at(-1);
+  end.phones=[{...end.phones[1],ipa:end.phones[1].ipa+'̩',nucleus:true,alts:[]}];forms.push(v);
+ }
  return forms;
+}
+function dd1294PhoneMean(w){
+ const scores=Array.isArray(w?.phones)?w.phones.map(p=>p.prob):[];
+ return scores.length&&scores.every(p=>Number.isFinite(p)&&p>=0&&p<=1)?scores.reduce((a,b)=>a+b,0)/scores.length:null;
+}
+function dd1294NearZero(w){
+ const mean=dd1294PhoneMean(w);
+ return !!w&&!w.omitted&&Number.isFinite(w.prob)&&w.prob<.005&&mean!==null&&mean>=.85&&w.phones.every(p=>p.prob>=.5);
 }
 function dd1293Disagreement(w){
  // Do not infer word correctness solely from phone scores; stress, length,
  // identity and presence also contribute to the engine's word probability.
- if(!w||w.omitted||!Number.isFinite(w.prob)||w.prob>=.005||!Array.isArray(w.phones)||!w.phones.length)return false;
- const scores=w.phones.map(p=>p.prob);return scores.every(p=>Number.isFinite(p)&&p>=.5)&&scores.reduce((a,b)=>a+b,0)/scores.length>=.85;
+ if(dd1294NearZero(w))return true;
+ const mean=dd1294PhoneMean(w);
+ return !!w&&!w.omitted&&Number.isFinite(w.prob)&&w.prob<.85&&mean!==null&&mean>=.85&&mean-w.prob>=.20&&w.phones.every(p=>p.prob>=.65);
 }
 function dd1293ValidResult(result,target){
  return Number.isFinite(result?.prob)&&Number.isFinite(result.completeness)&&Array.isArray(result.words)&&result.words.length===target.words.length&&result.words.every((w,i)=>w.text===target.words[i].text&&Number.isFinite(w.prob));
@@ -485,24 +502,44 @@ function dd1293Improves(base,next,i,target){
  }
  return true;
 }
-async function dd1293Rescore(engine,audio,target,base,onProgress=()=>{}){
- if(!dd126VariantsOn||!dd1293ValidResult(base,target))return {result:base,checks:0,accepted:0};
- let result=base,working=target,checks=0,accepted=0;
- // An alternate full-word target is explicitly scored: some German engine
- // builds do not rescore word.alternatives automatically. Bound the extra
- // work on mobiles, prioritizing the discrepant scores rather than good words.
- const candidates=target.words.map((w,i)=>{
+function dd1294Exact(syllables){return syllables.map(s=>(s.stress??0)+':'+s.phones.map(p=>p.ipa).join(' ')).join('|')}
+function dd1294Candidates(target,base){
+ if(!dd126VariantsOn||!dd1293ValidResult(base,target))return [];
+ return target.words.map((w,i)=>{
   const options=dd1293Options(w,target.text);
-  if(dd1293Disagreement(base.words[i]))options.push(...dd1293AllophoneOptions(w,target.text));
-  return {i,options:[...new Map(options.map(s=>[dd1293Shape(s),s])).values()]};
- })
-  .filter(c=>c.options.length&&!base.words[c.i].omitted&&base.words[c.i].prob<.90)
-  .sort((a,b)=>Number(dd1293Disagreement(base.words[b.i]))-Number(dd1293Disagreement(base.words[a.i]))||base.words[a.i].prob-base.words[b.i].prob);
+  if(dd1293Disagreement(base.words[i])){
+   const alternatives=dd1293AllophoneOptions(w,target.text);
+   // Try a changed nucleus / syllabic ending before a rhotic-only variant.
+   const nuclei=s=>s.flatMap(y=>y.phones.filter(p=>p.nucleus).map(p=>p.ipa)).join(' ');
+   const core=nuclei(w.syllables);
+   alternatives.sort((a,b)=>Number(nuclei(b)!==core)-Number(nuclei(a)!==core));
+   options.push(...alternatives);
+  }
+  return {i,options:[...new Map(options.map(s=>[dd1294Exact(s),s])).values()]};
+ }).filter(c=>c.options.length&&!base.words[c.i].omitted&&base.words[c.i].prob<.90)
+ .sort((a,b)=>Number(dd1294NearZero(base.words[b.i]))-Number(dd1294NearZero(base.words[a.i]))||
+  Number(dd1293Disagreement(base.words[b.i]))-Number(dd1293Disagreement(base.words[a.i]))||
+  ((dd1294PhoneMean(base.words[b.i])??0)-base.words[b.i].prob)-((dd1294PhoneMean(base.words[a.i])??0)-base.words[a.i].prob)||
+  base.words[a.i].prob-base.words[b.i].prob);
+}
+function dd1294AutoBudget(base,seconds,elapsedMs){
+ // Never add a repeat to a long/slow ordinary evaluation. Rare severe
+ // discrepancies retain the earlier bounded full-word review on fast devices.
+ if(!Number.isFinite(elapsedMs)||elapsedMs<0||elapsedMs>8000||seconds>12)return {maxChecks:0,maxExtraMs:0};
+ const severe=base.words?.some(dd1294NearZero);
+ return {maxChecks:severe&&elapsedMs<3500&&seconds<8?4:1,maxExtraMs:8000};
+}
+async function dd1293Rescore(engine,audio,target,base,onProgress=()=>{},limits={}){
+ const candidates=dd1294Candidates(target,base);
+ let result=base,working=target,checks=0,accepted=0;
+ const maxChecks=Math.min(4,Math.max(0,limits.maxChecks??4)),maxExtraMs=limits.maxExtraMs??Infinity;
+ const begun=performance.now(),pending=()=>checks<maxChecks&&performance.now()-begun<maxExtraMs;
+ const total=candidates.reduce((n,c)=>n+c.options.length,0);
  for(const {i,options} of candidates){
-  if(checks>=4)break;
+  if(!pending())break;
   let best=result,bestTarget=working;
   for(const s of options){
-   if(checks>=4)break;
+   if(!pending())break;
    let trial=structuredClone(working);
    const tw=trial.words[i];
    // Retain original contextual rules in the rest of the sentence.
@@ -517,13 +554,13 @@ async function dd1293Rescore(engine,audio,target,base,onProgress=()=>{}){
     // A valid first score must never be lost because an optional extra
     // analysis fails, e.g. due to a mobile memory limit.
     console.warn('Optional pronunciation check interrupted',e);
-    return {result:best,checks,accepted:accepted+Number(best!==result),failed:true};
+    return {result:best,target:bestTarget,checks,accepted:accepted+Number(best!==result),failed:true,deferred:total>checks};
    }
    if(dd1293Improves(best,tested,i,trial)){best=tested;bestTarget=trial;}
   }
   if(best!==result){result=best;working=bestTarget;accepted++}
  }
- return {result,checks,accepted};
+ return {result,target:working,checks,accepted,deferred:total>checks};
 }
 
 function germanScoringTarget(target){
@@ -551,6 +588,92 @@ function prepareEvaluationAudio(samples, enabled=true){
  const removed=a+original-b;
  if(b-a<16000||removed<minRemoved)return unchanged;
  return {samples:samples.slice(a,b),original,removed,leading:a,trailing:original-b};
+}
+
+// V1.29.4: inspect only the learner's decoded audio; never modify playback,
+// original human clips, or the user's saved grade. RMS gaps are estimates,
+// not speech recognition or a claim that the learner omitted a sound.
+function dd1294QuietInfo(samples){
+ const duration=samples.length/16000,none={duration,leading:0,trailing:0,internalCount:0,internalSeconds:0,longest:0,pauseCount:0,pauseRemoved:0};
+ if(samples.length<1600)return none;
+ let peak=0;for(let i=0;i<samples.length;i++){if(!Number.isFinite(samples[i]))return none;peak=Math.max(peak,Math.abs(samples[i]))}
+ if(peak<.015)return none;
+ const frame=320,limit=Math.min(.0031623,peak*.012),strictPeak=Math.min(.0007,peak*.003),strictRms=Math.min(.00022,strictPeak*.45);
+ let first=-1,last=-1,regular=[],strict=[],a=-1,b=-1;
+ for(let i=0;i+frame<=samples.length;i+=frame){
+  let sq=0,m=0;
+  for(let j=i;j<i+frame;j++){const v=samples[j];sq+=v*v;m=Math.max(m,Math.abs(v))}
+  const rms=Math.sqrt(sq/frame),quiet=rms<limit,veryQuiet=m<=strictPeak&&rms<=strictRms;
+  if(!quiet){if(first<0)first=i;last=i+frame;}
+  if(quiet&&a<0)a=i;if(!quiet&&a>=0){regular.push([a,i]);a=-1}
+  if(veryQuiet&&b<0)b=i;if(!veryQuiet&&b>=0){strict.push([b,i]);b=-1}
+ }
+ if(first<0||last<=first)return none;
+ const internal=regular.filter(([x,y])=>x>=first&&y<=last&&y-x>=3840);
+ // Strictly quiet internal intervals of 700 ms or longer. Keep 250 ms on
+ // EACH side; shorten only the middle for a manual diagnostic comparison.
+ // Original pacing and all official scores remain unchanged.
+ const cuts=strict.filter(([x,y])=>x>first&&y<last&&y-x>=11200).map(([x,y])=>[x+4000,y-4000]);
+ const lengths=internal.map(([x,y])=>(y-x)/16000);
+ return {duration,leading:first/16000,trailing:(samples.length-last)/16000,internalCount:lengths.length,
+  internalSeconds:lengths.reduce((x,y)=>x+y,0),longest:Math.max(0,...lengths),
+  pauseCount:cuts.length,pauseRemoved:cuts.reduce((n,[x,y])=>n+(y-x)/16000,0),cuts};
+}
+function dd1294ShortenSilence(samples){
+ const info=dd1294QuietInfo(samples),cuts=info.cuts||[];
+ if(!cuts.length)return {samples,removed:0,count:0};
+ const removed=cuts.reduce((n,[x,y])=>n+y-x,0),out=new Float32Array(samples.length-removed);
+ let from=0,to=0;
+ for(const [a,b] of cuts){out.set(samples.subarray(from,a),to);to+=a-from;from=b}
+ out.set(samples.subarray(from),to);
+ return {samples:out,removed:removed/16000,count:cuts.length};
+}
+const DD1294_WORD_FIELDS=['rating','sounds','stress','length','presence','contrast','tone'];
+const DD1294_SENT_FIELDS=['accuracy','fluency','prosody','rating','native'];
+function dd1294Pct(v){return typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1?Math.round(v*100):null}
+function dd1294Prop(o,keys){for(const k of keys){const v=dd1294Pct(o?.[k]);if(v!==null)return v}return null}
+function dd1294Bound(v,min,max){return typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max?Math.round(v*1000)/1000:null}
+function dd1294CleanFields(raw,keys){
+ const obj={};if(!raw||typeof raw!=='object')return obj;
+ for(const k of keys){const n=dd1294Bound(raw[k],0,100);if(n!==null)obj[k]=Math.round(n)}
+ return obj;
+}
+function dd1294CleanWord(raw){
+ if(!raw||typeof raw!=='object')return null;
+ const out=dd1294CleanFields(raw,DD1294_WORD_FIELDS);
+ const start=dd1294Bound(raw.start,0,180),end=dd1294Bound(raw.end,0,180);
+ if(start!==null&&end!==null&&end>=start){out.start=start;out.end=end}
+ return Object.keys(out).length?out:null;
+}
+function dd1294WordMetrics(w,offset=0){
+ const out={rating:dd1294Prop(w,['score']),sounds:dd1294Prop(w,['sounds_prob','soundsProb']),
+  stress:dd1294Prop(w,['stress_prob','stressProb']),length:dd1294Prop(w,['length_prob','lengthProb']),
+  presence:dd1294Prop(w,['present_prob','presentProb']),contrast:dd1294Prop(w,['contrast_prob','contrastProb']),
+  tone:dd1294Prop(w,['tone_prob','toneProb'])};
+ if(Number.isFinite(w?.start)&&Number.isFinite(w?.end)){out.start=w.start+offset;out.end=w.end+offset}
+ return dd1294CleanWord(out);
+}
+function dd1294CleanDiagnostic(raw){
+ if(!raw||raw.v!==1)return null;
+ const d={v:1,...dd1294CleanFields(raw,DD1294_SENT_FIELDS)};
+ for(const k of ['duration','leading','trailing','internalSeconds','longest','pauseRemoved','trimLeading','trimTrailing']){
+  const v=dd1294Bound(raw[k],0,180);if(v!==null)d[k]=v;
+ }
+ for(const k of ['internalCount','pauseCount','checks','accepted']){
+  const v=dd1294Bound(raw[k],0,1000);if(v!==null)d[k]=Math.floor(v);
+ }
+ for(const k of ['analysisMs','decodeMs','baselineMs']){
+  const v=dd1294Bound(raw[k],0,600000);if(v!==null)d[k]=Math.round(v);
+ }
+ d.fullCheck=raw.fullCheck===true;d.deferred=raw.deferred===true;d.failed=raw.failed===true;return d;
+}
+function dd1294SentenceMetrics(r,acoustic,lead,trail,review={}){
+ const scores=r?.scores;
+ const out={v:1,accuracy:dd1294Prop(scores,['accuracy']),fluency:dd1294Prop(scores,['fluency'])??dd1294Prop(r,['fluency']),
+  prosody:dd1294Prop(scores,['prosodic','prosody']),rating:dd1294Prop(scores,['total']),
+  native:dd1294Prop(r,['nativeness']),...acoustic,trimLeading:lead,trimTrailing:trail,
+  checks:review.checks,accepted:review.accepted,deferred:review.deferred,failed:review.failed};
+ return dd1294CleanDiagnostic(out);
 }
 
 const $=id=>document.getElementById(id);
@@ -618,8 +741,8 @@ const fresh=(id,name)=>({id,name,position:builtins[0].id,goal:90,adaptive:false,
 function attemptsOf(value){
  if(!Array.isArray(value))return [];
  return value.filter(a=>a&&Number.isFinite(a.score)&&a.score>=0&&a.score<=100).map(a=>({
-   score:Math.round(a.score), goal:Number.isFinite(a.goal)?clamp(Math.round(a.goal),50,100):null, date:str(a.date,40), completeness:Number.isFinite(a.completeness)?clamp(a.completeness,0,100):null,
-   words:Array.isArray(a.words)?a.words.slice(0,200).filter(w=>w&&typeof w.text==='string').map(w=>({text:str(w.text,100),score:Number.isFinite(w.score)?clamp(Math.round(w.score),0,100):null,omitted:!!w.omitted,phones:Array.isArray(w.phones)?w.phones.slice(0,100).filter(p=>p&&typeof p.ipa==='string').map(p=>({ipa:str(p.ipa,30),score:Number.isFinite(p.score)?clamp(Math.round(p.score),0,100):null})):[]})):[]
+   score:Math.round(a.score), goal:Number.isFinite(a.goal)?clamp(Math.round(a.goal),50,100):null, date:str(a.date,40), completeness:Number.isFinite(a.completeness)?clamp(a.completeness,0,100):null,...(dd1294CleanDiagnostic(a.diagnostic)?{diagnostic:dd1294CleanDiagnostic(a.diagnostic)}:{}),
+   words:Array.isArray(a.words)?a.words.slice(0,200).filter(w=>w&&typeof w.text==='string').map(w=>({text:str(w.text,100),score:Number.isFinite(w.score)?clamp(Math.round(w.score),0,100):null,omitted:!!w.omitted,...(dd1294CleanWord(w.detail)?{detail:dd1294CleanWord(w.detail)}:{}),phones:Array.isArray(w.phones)?w.phones.slice(0,100).filter(p=>p&&typeof p.ipa==='string').map(p=>({ipa:str(p.ipa,30),score:Number.isFinite(p.score)?clamp(Math.round(p.score),0,100):null})):[]})):[]
  }));
 }
 function cleanProfile(p){
@@ -1156,7 +1279,7 @@ function speak(text,count=1,automatic=false){
 }
 // Trigger asynchronous voice discovery before the learner's first listen.
 try{window.speechSynthesis?.getVoices()}catch{}
-function clearAudio(){dd125ResetCompare();$('audio').pause();$('audio').removeAttribute('src');$('audio').load();$('audio').hidden=true;if(recordingURL)URL.revokeObjectURL(recordingURL);recordingURL=null}
+function clearAudio(){dd1294Reset();dd125ResetCompare();$('audio').pause();$('audio').removeAttribute('src');$('audio').load();$('audio').hidden=true;if(recordingURL)URL.revokeObjectURL(recordingURL);recordingURL=null}
 // Only the active daughter's display preferences are editable without the PIN.
 // This function never reads/writes audio, results, targets, thresholds or locks.
 const themeGrid=$('theme-grid');
@@ -1238,7 +1361,7 @@ function controls(){
  $('goal-label').textContent='الهدف النهائي '+profile().goal+'%';
  $('nav-note').textContent=unlocked?'يمكنك المتابعة أو إعادة المحاولة.':'حقّق الهدف الحالي للمتابعة، أو اختر التجاوز المؤقت.';
  const n=g.items.filter(attained).length;$('mastered').textContent=`${n}/${g.items.length} متقنة`;$('lesson-progress').style.width=(n/g.items.length*100)+'%';
- if(showSummary)renderSummary();dd125CompareControls();renderDock();scheduleAutoEngine();
+ if(showSummary)renderSummary();dd125CompareControls();dd1294Controls();renderDock();scheduleAutoEngine();
 }
 let lastReached=false,lastAttemptGoal=90;
 // Delegate every dock action to the original controls, keeping all existing
@@ -1303,6 +1426,7 @@ $('dock-cancel-mic').onclick=()=>cancelMicPreparation('أُلغي تجهيز ا�
 
 function renderWords(attempt){
  $('words').replaceChildren();$('focus-words').replaceChildren();$('focus').hidden=true;$('feedback').textContent='';
+ dd1294Render(attempt);
  if(!attempt||!attempt.words.length)return;
  if(attempt.completeness!==null)$('feedback').textContent='اكتمال النطق بحسب المحرك: '+attempt.completeness+'%';
  const title=document.createElement('h3');title.textContent='تقييم الكلمات والأصوات';$('words').append(title);
@@ -1311,8 +1435,9 @@ function renderWords(attempt){
   const d=document.createElement('div');d.className='word';const row=document.createElement('div');row.className='between';row.dir='ltr';const b=document.createElement('button');b.textContent='🔊 '+w.text;b.lang='de';b.onclick=()=>speak(w.text);const score=document.createElement('strong');score.textContent=w.omitted?'لم تُنطق':w.score===null?'—':w.score+'%';score.style.color=scoreInk(w.score);row.append(b,score);d.append(row);
   const phones=document.createElement('div');phones.className='phones';for(const p of w.phones){const s=document.createElement('span');s.className='phone';s.textContent=p.ipa+' '+(p.score===null?'—':p.score+'%');s.style.color=scoreInk(p.score);phones.append(s)}d.append(phones);
   if(dd1293Disagreement({prob:w.score===null?null:w.score/100,omitted:w.omitted,phones:w.phones.map(p=>({prob:p.score===null?null:p.score/100}))})){
-   const hint=document.createElement('p');hint.className='muted';hint.textContent='درجة الكلمة لا تتوافق ظاهريًا مع درجات الأصوات. يشمل تقييم الكلمة النبر والمدة وهوية الصوت أيضًا؛ لم يُرفع التقييم اصطناعيًا.';d.append(hint);
+   const hint=document.createElement('p');hint.className='muted';hint.textContent='تفاوت ملحوظ بين درجة الكلمة والأصوات؛ راجع التشخيص أدناه. الدرجة وحدها لا تثبت وجود خطأ في المحرك.';d.append(hint);
   }
+  dd1294WordView(d,w);
   $('words').append(d);
   if(w.omitted||w.score!==null&&w.score<profile().goal)bad.push(w);
  }
@@ -1344,7 +1469,7 @@ $('ipa-standard-variants').onchange=()=>{
  if(!requireManager()||phase!=='idle'){$('ipa-standard-variants').checked=dd126VariantsOn;return}
  const requested=$('ipa-standard-variants').checked;
  try{localStorage.setItem(DD126_KEY,requested?'on':'off');dd126VariantsOn=requested}catch{$('ipa-standard-variants').checked=dd126VariantsOn;return}
- $('ipa-variants-status').textContent=dd126VariantsOn?'البدائل الموثوقة الجديدة مفعّلة لجميع المتدربين.':'عُطّلت إضافات V1.26 وV1.29.3؛ بقيت قواعد V1.25 والإعدادات السابقة.';
+ $('ipa-variants-status').textContent=dd126VariantsOn?'البدائل الموثوقة الجديدة مفعّلة لجميع المتدربين.':'عُطّلت إضافات V1.26 وV1.29.3 وV1.29.4؛ بقيت قواعد V1.25 والإعدادات السابقة.';
  renderIPAReference();dd125ResetCompare();dd125CompareControls();
 };
 $('ipa-target-corrections').checked=dd124TargetsOn;
@@ -1535,6 +1660,7 @@ async function record(){
     ctx=new AudioContext();const a=await ctx.decodeAudioData(await blob.arrayBuffer());const samples=await to16k(a);await ctx.close();ctx=null;if(samples.length<1600)throw Error('التسجيل قصير جدًا.');
     let peak=0;for(let j=0;j<samples.length;j++)peak=Math.max(peak,Math.abs(samples[j]));if(peak<.001)throw Error('لم يظهر صوت واضح في التسجيل.');
     const prepared=prepareEvaluationAudio(samples,fastEvaluation);
+    const acoustic=dd1294QuietInfo(samples);
     const originalSeconds=prepared.original/16000,removedSeconds=prepared.removed/16000,analysisSeconds=originalSeconds-removedSeconds,fastWasEnabled=fastEvaluation;
     const scoringTarget=germanScoringTarget(item.target);
     decodeEnd=performance.now();scoringNow=true;
@@ -1543,22 +1669,26 @@ async function record(){
     // Edge trimming may affect forced alignment. For a weak or incomplete
     // shortened evaluation, keep the full-recording evaluation instead.
     // The full sample buffer is still available: trimming creates a copy.
-    if(prepared.removed>0&&(!Number.isFinite(r?.prob)||r.prob<.70||r.completeness!==1||!Array.isArray(r.words)||r.words.some(w=>w.omitted||dd1293Disagreement(w)))){
+    if(prepared.removed>0&&(!Number.isFinite(r?.prob)||r.prob<.70||r.completeness!==1||!Array.isArray(r.words)||r.words.some(w=>w.omitted||dd1294NearZero(w)))){
      fullCheck=true;
      r=await runScore(samples);scoredAudio=samples;
     }
     let alternate;
-    try{alternate=await dd1293Rescore(engine,scoredAudio,scoringTarget,r,n=>status('جارٍ التحقق من بدائل النطق المعتمدة… '+n))}
+    const baselineMs=performance.now()-decodeEnd,limits=dd1294AutoBudget(r,scoredAudio.length/16000,baselineMs);
+    try{alternate=await dd1293Rescore(engine,scoredAudio,scoringTarget,r,n=>status('جارٍ التحقق من بدائل النطق المعتمدة… '+n),limits)}
     catch(e){console.warn('Optional pronunciation review failed',e);alternate={result:r,checks:0,accepted:0,failed:true}}
     r=alternate.result;
     if(alternate.failed){try{engine?.close?.()}catch{}engine=null;engineText='';engineProgress=null;autoAttempted=true;}
     scoringNow=false;scoreEnd=performance.now();clearInterval(refreshTimer);const n=pct(r.prob);if(n===null)throw Error('نتيجة غير صالحة');
-    const words=(Array.isArray(r.words)?r.words:[]).map(w=>({text:str(w.text,100),score:pct(w.prob),omitted:!!w.omitted,phones:(Array.isArray(w.phones)?w.phones:[]).map(p=>({ipa:str(p.ipa,30),score:pct(p.prob)}))}));
-    const attempt={score:n,goal,date:new Date().toISOString(),completeness:pct(r.completeness),words};
+    const lead=fullCheck?0:prepared.leading,trail=fullCheck?0:prepared.trailing;
+    const words=(Array.isArray(r.words)?r.words:[]).map(w=>({text:str(w.text,100),score:pct(w.prob),omitted:!!w.omitted,detail:dd1294WordMetrics(w,lead/16000),phones:(Array.isArray(w.phones)?w.phones:[]).map(p=>({ipa:str(p.ipa,30),score:pct(p.prob)}))}));
+    const diagnostic=dd1294CleanDiagnostic({...dd1294SentenceMetrics(r,acoustic,lead/16000,trail/16000,alternate),analysisMs:scoreEnd-decodeEnd,decodeMs:decodeEnd-begin,baselineMs,fullCheck});
+    const attempt={score:n,goal,date:new Date().toISOString(),completeness:pct(r.completeness),words,diagnostic};
+    dd1294ReviewState={url:recordingURL,card:item.id,attempt,result:r,target:alternate.target||scoringTarget,lead,trail,original:samples.length,acoustic};
     // Save before animation, so an interrupted animation cannot lose a completed result.
     const saved=await saveAttempt(who,item.id,attempt);if(saved){(who.history[item.id]??=[]).push(attempt);spy?.event('score',who)}saveEnd=performance.now();lastReached=saved&&n>=goal;lastAttemptGoal=goal;
     gauge(0);scoringView();renderWords(attempt);await animateScore(n,goal);const elapsed=((performance.now()-begin)/1000).toFixed(1);
-    $('timing-details').hidden=false;$('timing-breakdown').textContent='تجهيز الصوت: '+((decodeEnd-begin)/1000).toFixed(1)+' ث · تحليل المحرك: '+((scoreEnd-decodeEnd)/1000).toFixed(1)+' ث · حفظ النتيجة: '+((saveEnd-scoreEnd)/1000).toFixed(1)+' ث · عرض النتيجة: '+((performance.now()-saveEnd)/1000).toFixed(1)+' ث'+' · مدة التسجيل: '+originalSeconds.toFixed(1)+' ث'+(fullCheck?' · تحليل أولي: '+analysisSeconds.toFixed(1)+' ث؛ ثم إعادة تقييم التسجيل الكامل احتياطيًا لنتيجة ضعيفة أو غير مكتملة.':' · مدة الصوت المحلّل: '+analysisSeconds.toFixed(1)+' ث'+(removedSeconds>0?' · صمت الأطراف المستبعد: '+removedSeconds.toFixed(1)+' ث':fastWasEnabled?' · لم يُستبعد صمت من الأطراف.':' · التقييم الكامل دون اختصار.'))+(alternate.checks?' · بدائل مفحوصة: '+alternate.checks+'؛ كلمات اعتُمد فيها بديل: '+alternate.accepted+'.':'')+(alternate.failed?' · تعذّر إكمال فحص البدائل؛ حُفظت آخر نتيجة صالحة.':'');
+    $('timing-details').hidden=false;$('timing-breakdown').textContent='تجهيز الصوت: '+((decodeEnd-begin)/1000).toFixed(1)+' ث · تحليل المحرك: '+((scoreEnd-decodeEnd)/1000).toFixed(1)+' ث · حفظ النتيجة: '+((saveEnd-scoreEnd)/1000).toFixed(1)+' ث · عرض النتيجة: '+((performance.now()-saveEnd)/1000).toFixed(1)+' ث'+' · مدة التسجيل: '+originalSeconds.toFixed(1)+' ث'+(fullCheck?' · تحليل أولي: '+analysisSeconds.toFixed(1)+' ث؛ ثم إعادة تقييم التسجيل الكامل احتياطيًا لنتيجة ضعيفة أو غير مكتملة.':' · مدة الصوت المحلّل: '+analysisSeconds.toFixed(1)+' ث'+(removedSeconds>0?' · صمت الأطراف المستبعد: '+removedSeconds.toFixed(1)+' ث':fastWasEnabled?' · لم يُستبعد صمت من الأطراف.':' · التقييم الكامل دون اختصار.'))+(alternate.checks?' · بدائل مفحوصة: '+alternate.checks+'؛ كلمات اعتُمد فيها بديل: '+alternate.accepted+'.':'')+(alternate.failed?' · تعذّر إكمال فحص البدائل؛ حُفظت آخر نتيجة صالحة.':'')+(alternate.deferred?' · فحص بدائل إضافية اختياري للحفاظ على السرعة.':'');
     status((n>=who.goal?'حققت الهدف النهائي!':n>=goal?'حققت الهدف المرحلي!':'أعد المحاولة بهدوء.')+' · '+elapsed+' ثانية'+(saved?'':' · تعذر حفظ النتيجة')+(alternate.failed?' · تعذّر إكمال الفحص الإضافي.':''));
     if(saved)advanceScore=n;
    }catch(e){const message=String(e.message||e);if(scoringNow){engine?.close?.();engine=null;engineText='';engineProgress=null;autoAttempted=true}status(/bad_alloc|out of memory|memory access/i.test(message)?'لم يكتمل التقييم بسبب ذاكرة المحرك، وليس مستوى نطقك. يمكنك سماع تسجيلك؛ أعد تحميل المحرك وحاول لاحقًا.':'لم يكتمل التقييم: '+message)}finally{clearInterval(refreshTimer);if(ctx)try{await ctx.close()}catch{}rec=null;phase='idle';controls();if(advanceScore!==null)startAutoAdvance(advanceScore,who,item)}
@@ -1573,6 +1703,113 @@ function stopRecord(){if(phase==='recording'&&rec?.state==='recording'){clearInt
 // A/B comparison is optional, reports two genuine engine outputs on the
 // exact same entire recording. It NEVER calls saveAttempt or starts auto-advance.
 function dd125ResetCompare(){if(!$('standard-compare-panel'))return;$('standard-compare-panel').hidden=true;$('standard-compare-panel').open=false;$('standard-compare-status').textContent='';$('standard-compare-result').replaceChildren();}
+// Diagnostic is local, opt-in for additional engine work, and read-only with
+// respect to all training attempts, progress, targets and parental reports.
+var dd1294ReviewState=null,dd1294ShownAttempt=null,dd1294ExtraResult=null;
+function dd1294Reset(){
+ dd1294ReviewState=null;dd1294ExtraResult=null;dd1294ShownAttempt=null;
+ if($('dd1294-panel')){$('dd1294-panel').hidden=true;$('dd1294-panel').open=false;$('dd1294-result').replaceChildren();$('dd1294-status').textContent='';}
+}
+const DD1294_WORD_LABELS={rating:'تقدير جودة نطق الكلمة',sounds:'مطابقة الأصوات (المحرك)',stress:'النبر',length:'طول الأصوات',presence:'وجود الكلمة',contrast:'تمييز الأصوات',tone:'النغمة'};
+const DD1294_SENT_LABELS={accuracy:'دقة النطق',fluency:'الطلاقة والإيقاع',prosody:'النبر والتنغيم',rating:'تقدير الأداء الإجمالي'};
+function dd1294Line(container,label,value){
+ const row=document.createElement('div');row.className='between';
+ const a=document.createElement('span'),b=document.createElement('strong');a.textContent=label;b.textContent=value;b.dir='auto';row.append(a,b);container.append(row);
+}
+function dd1294WordView(container,w){
+ const d=dd1294CleanWord(w.detail);
+ const probs=w.phones.map(p=>p.score);
+ const mean=probs.length&&probs.every(Number.isFinite)?Math.round(probs.reduce((a,b)=>a+b,0)/probs.length):null;
+ if(!d&&!(w.score!==null&&mean!==null&&mean-w.score>=20))return;
+ const panel=document.createElement('details');const sum=document.createElement('summary');sum.className='muted';sum.textContent='تشخيص الكلمة';panel.append(sum);
+ if(mean!==null)dd1294Line(panel,'متوسط الأصوات (ليس درجة الكلمة)',mean+'%');
+ let count=0;if(d){for(const k of Object.keys(DD1294_WORD_LABELS))if(Number.isFinite(d[k])){dd1294Line(panel,DD1294_WORD_LABELS[k],d[k]+'%');count++;}
+ if(Number.isFinite(d.start)&&Number.isFinite(d.end))dd1294Line(panel,'موضعها في التسجيل',d.start.toFixed(2)+'–'+d.end.toFixed(2)+' ث');}
+ if(!count){const note=document.createElement('p');note.className='muted';note.textContent='القنوات التفصيلية غير متاحة لهذه المحاولة؛ أعد التسجيل بالإصدار الحالي.';panel.append(note)}
+ container.append(panel);
+}
+function dd1294Render(attempt){
+ const panel=$('dd1294-panel'),out=$('dd1294-metrics');if(!panel||!out)return;
+ dd1294ShownAttempt=attempt||null;out.replaceChildren();panel.hidden=!attempt;
+ if(!attempt){panel.open=false;dd1294Controls();return}
+ const d=dd1294CleanDiagnostic(attempt.diagnostic);
+ dd1294Line(out,'درجة الإتقان المعتمدة للانتقال',attempt.score+'%');
+ const words=attempt.words||[],valid=words.filter(w=>Number.isFinite(w.score));
+ if(valid.length)dd1294Line(out,'متوسط درجات الكلمات (للمقارنة فقط)',(valid.reduce((a,w)=>a+w.score,0)/valid.length).toFixed(1)+'%');
+ if(attempt.completeness!==null&&Number.isFinite(attempt.completeness))dd1294Line(out,'اكتمال النطق',attempt.completeness+'%');
+ if(d){
+  let n=0;for(const k of Object.keys(DD1294_SENT_LABELS))if(Number.isFinite(d[k])){dd1294Line(out,DD1294_SENT_LABELS[k],d[k]+'%');n++}
+  if(!n){const note=document.createElement('p');note.className='muted';note.textContent='لم يُرجع إصدار المحرك درجات منفصلة للطلاقة والنبر والدقة؛ لن تُقدّرها الواجهة من متوسط الأصوات.';out.append(note)}
+  if(Number.isFinite(d.analysisMs))dd1294Line(out,'زمن تحليل المحرك',(d.analysisMs/1000).toFixed(1)+' ث');
+  if(Number.isFinite(d.checks))dd1294Line(out,'إعادة فحص البدائل تلقائيًا',String(d.checks));
+  if(d.fullCheck)dd1294Line(out,'التحقق الاحتياطي من التسجيل الكامل','تم');
+  if(Number.isFinite(d.duration))dd1294Line(out,'مدة التسجيل',d.duration.toFixed(2)+' ث');
+  if(Number.isFinite(d.leading))dd1294Line(out,'هدوء البداية التقريبي',d.leading.toFixed(2)+' ث');
+  if(Number.isFinite(d.internalCount))dd1294Line(out,'فترات هدوء داخلي (تقديريًا)',d.internalCount+' · '+(d.internalSeconds??0).toFixed(2)+' ث');
+  if(d.internalCount>0){const note=document.createElement('p');note.className='muted';note.textContent='الهدوء قد ينتج عن التوقف أو خفض الضوضاء. لا يثبت غياب الكلمات. جرّب ربط الكلمات في مجموعات قصيرة دون استعجال.';out.append(note)}
+  if(d.deferred){const note=document.createElement('p');note.className='muted';note.textContent='تُركت بعض البدائل للفحص الاختياري حتى لا يتضاعف زمن التقييم.';out.append(note)}
+ }else{const note=document.createElement('p');note.className='muted';note.textContent='هذه نتيجة محفوظة سابقًا؛ لم تكن قنوات التشخيص الجديدة محفوظة فيها.';out.append(note)}
+ dd1294Controls();
+}
+function dd1294Controls(){
+ if(!$('dd1294-panel'))return;
+ const live=dd1294ReviewState&&recordingURL&&dd1294ReviewState.url===recordingURL&&dd1294ReviewState.card===current.id?dd1294ReviewState:null;
+ const can=!!live&&phase==='idle'&&!!engine&&!engineLoading;
+ const alt=$('dd1294-alt'),pause=$('dd1294-pause'),exp=$('dd1294-export');
+ alt.hidden=!live||!dd126VariantsOn||!live.attempt.diagnostic?.deferred;
+ pause.hidden=!live||!(live.acoustic?.pauseCount>0);
+ alt.disabled=!can;pause.disabled=!can;exp.disabled=!dd1294ShownAttempt||phase!=='idle';
+}
+function dd1294Report(){
+ if(!dd1294ShownAttempt)return;
+ const a=dd1294ShownAttempt;
+ // Only this card and its numeric diagnostic; no names, PIN, link tokens,
+ // other children, audio, or browser data. Export is initiated by the user.
+ download('Deutsch-Drill-Diagnostic-'+current.id+'.json',{format:'deutsch-drill-diagnostic-v1',appVersion:'V1.29.4',card:{id:current.id,level:current.level,text:current.text},attempt:a,comparison:dd1294ExtraResult});
+}
+async function dd1294Compare(mode){
+ const live=dd1294ReviewState;
+ if(!live||phase!=='idle'||!engine||!recordingURL||live.url!==recordingURL||live.card!==current.id)return;
+ if(mode==='alt'&&!dd126VariantsOn)return;
+ cancelAutoAdvance();cancelSpeech();$('audio').pause();phase='scoring';controls();
+ const out=$('dd1294-result'),info=$('dd1294-status');out.replaceChildren();dd1294ExtraResult=null;
+ let ctx,scoring=false;
+ try{
+  info.textContent='جارٍ تجهيز التسجيل نفسه للمقارنة التشخيصية…';
+  ctx=new AudioContext();const a=await ctx.decodeAudioData(await (await fetch(live.url)).arrayBuffer());const audio=await to16k(a);await ctx.close();ctx=null;
+  if(audio.length!==live.original)throw Error('تعذر مطابقة طول التسجيل الأصلي.');
+  const samples=audio.slice(live.lead,audio.length-live.trail);
+  let result,removed=0,checks=0,accepted=0,failed=false;
+  scoring=true;
+  if(mode==='alt'){
+   const alt=await dd1293Rescore(engine,samples,live.target,live.result,n=>{info.textContent='جارٍ فحص البديل '+n+' (حتى أربعة)…'}, {maxChecks:4});
+   result=alt.result;checks=alt.checks;accepted=alt.accepted;failed=!!alt.failed;
+  }else{
+   const prepared=dd1294ShortenSilence(samples);removed=prepared.removed;
+   if(!removed){info.textContent='لم توجد فترات صمت طويلة بما يكفي للمقارنة الآمنة.';return}
+   info.textContent='جارٍ تقييم نسخة مؤقتة مع تقليل الصمت الداخلي الشديد…';
+   result=await engine.score(prepared.samples.slice(),structuredClone(live.target));checks=1;
+  }
+  scoring=false;
+  if(failed){try{engine?.close?.()}catch{}engine=null;engineText='';engineProgress=null;autoAttempted=true;}
+  if(!dd1293ValidResult(result,live.target))throw Error('تعذر مطابقة نتيجة المقارنة.');
+  const pair=(a,b)=>(a===null?'—':a+'%')+' / '+(b===null?'—':b+'%');
+  dd1294Line(out,'درجة المحاولة / المقارنة فقط',pair(pct(live.result.prob),pct(result.prob)));
+  const old=live.attempt.diagnostic,newDiag=dd1294SentenceMetrics(result,{},0,0,{checks,accepted});
+  for(const k of Object.keys(DD1294_SENT_LABELS))if(Number.isFinite(old?.[k])&&Number.isFinite(newDiag?.[k]))dd1294Line(out,DD1294_SENT_LABELS[k],pair(old[k],newDiag[k]));
+  if(mode==='pause')dd1294Line(out,'صمت داخلي مختصر في نسخة المقارنة',removed.toFixed(2)+' ث');
+  const changes=[];result.words.forEach((w,i)=>{const a=pct(live.result.words[i]?.prob),b=pct(w.prob);
+   if(a!==null&&b!==null&&Math.abs(a-b)>=4)changes.push({index:i+1,text:w.text,original:a,comparison:b});});
+  for(const c of changes.sort((a,b)=>Math.abs(b.comparison-b.original)-Math.abs(a.comparison-a.original)))dd1294Line(out,c.text,pair(c.original,c.comparison));
+  dd1294ExtraResult={mode,score:pct(result.prob),completeness:pct(result.completeness),removed,checks,accepted,failed,metrics:newDiag,words:changes};
+  info.textContent=(failed?'لم يكتمل فحص البدائل؛ عُرضت آخر نتيجة صالحة. ':'')+'المقارنة تشخيصية فقط: لم تتغير نتيجة التدريب أو التسجيل الأصلي أو عدد المحاولات.';
+ }catch(e){if(scoring){try{engine?.close?.()}catch{}engine=null;engineText='';engineProgress=null;autoAttempted=true}info.textContent='تعذرت المقارنة: '+String(e.message||e)+' · النتيجة المحفوظة سليمة.'}
+ finally{if(ctx)try{await ctx.close()}catch{}phase='idle';controls()}
+}
+$('dd1294-alt').onclick=()=>dd1294Compare('alt');
+$('dd1294-pause').onclick=()=>dd1294Compare('pause');
+$('dd1294-export').onclick=dd1294Report;
+
 function dd125CompareControls(){
  const panel=$('standard-compare-panel'),button=$('standard-compare');if(!panel||!button)return;
  let eligible=false;try{eligible=!!recordingURL&&hasTarget(current)&&dd125Standard(germanScoringTarget(current.target)).changes.length>0}catch{}
@@ -1985,7 +2222,7 @@ function download(name,data,compact=false){const blob=new Blob([JSON.stringify(d
 async function makeLessonExport(items,{audit=false,compress=false,scope='all',allowed=()=>true,onProgress=()=>{}}={}){
  const encoder=new TextEncoder(),count=items.length;
  if(!count)throw Error('لا توجد بطاقات في النطاق المختار.');
- const header=audit?JSON.stringify({format:'deutsch-drill-ipa-audit-v1',scope,count,appVersion:'V1.29.3',targetMode:'effective',standardVariants:dd126VariantsOn,lexicalCorrections:dd124TargetsOn,exportedAt:new Date().toISOString()}).slice(0,-1)+',"lessons":[':'{"format":"deutsch-drill-pack-v1","lessons":[';
+ const header=audit?JSON.stringify({format:'deutsch-drill-ipa-audit-v1',scope,count,appVersion:'V1.29.4',targetMode:'effective',standardVariants:dd126VariantsOn,lexicalCorrections:dd124TargetsOn,exportedAt:new Date().toISOString()}).slice(0,-1)+',"lessons":[':'{"format":"deutsch-drill-pack-v1","lessons":[';
  let index=0,opened=false,closed=false;
  const stream=new ReadableStream({
   async pull(controller){
