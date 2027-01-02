@@ -372,8 +372,162 @@ function dd126Expand(target,enabled=dd126VariantsOn){
  return {target:out||target,changes};
 }
 
+// V1.29.3: Whole-word pronunciations are paired with the exact lexical
+// reference. The list is deliberately restricted to non-contrastive,
+// documented dictionary readings; ambiguous homographs are NOT generalized.
+// Source: Pronunciada 1.4 German lexicon (ipa-dict de, MIT, open-dict-data),
+// with Pension entries from Duden Aussprachewörterbuch (Pension).
+// No stored card, sound, setting, history or link is rewritten.
+/*
+ * ipa-dict lexical data subset, MIT License
+ * Copyright (c) 2016 dohliam
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+const DD1293_LEX = new Map(Object.entries({"abhängig":[[[1,"a p"],[2,"h ɛ"],[0,"ŋ ɪ k"]],[[1,"a p"],[2,"h ɛ"],[0,"ŋ ɪ ç"]]],"achtundzwanzig":[[[1,"a x"],[0,"t ʊ n t"],[2,"ts v a n"],[0,"ts ɪ k"]],[[1,"a x"],[0,"t ʊ n t"],[2,"ts v a n"],[0,"ts ɪ ç"]]],"aktuell":[[[0,"a k"],[0,"t uː"],[1,"ɛ l"]],[[0,"a k"],[0,"t uː"],[1,"ʔ ɛ l"]]],"aktuelle":[[[0,"a k"],[0,"t uː"],[1,"ɛ"],[0,"l eː"]],[[0,"a k"],[0,"t uː"],[1,"ʔ ɛ"],[0,"l eː"]]],"aktuellen":[[[0,"a k"],[0,"t uː"],[1,"ɛ"],[0,"l ə n"]],[[0,"a k"],[0,"t uː"],[1,"ʔ ɛ"],[0,"l ə n"]]],"anfragen":[[[1,"a n"],[2,"f ʀ ɑː"],[0,"g ə n"]],[[1,"a n"],[2,"f ʀ ɑː"],[0,"g ŋ̩"]]],"angezogen":[[[1,"a n"],[0,"g ə"],[2,"ts oː"],[0,"g ə n"]],[[1,"a n"],[0,"g ə"],[2,"ts oː"],[0,"g ŋ̩"]]],"arbeitslosigkeit":[[[1,"a ʀ"],[0,"b ai ts"],[0,"l oː"],[0,"z ɪ k"],[0,"k ai t"]],[[1,"a ʀ"],[0,"b ai ts"],[0,"l oː"],[0,"z ɪ ç"],[0,"k ai t"]]],"aufgegeben":[[[1,"au f"],[0,"g ə"],[2,"g eː"],[0,"b ə m"]],[[1,"au f"],[0,"g ə"],[2,"g eː"],[0,"b ə n"]]],"aussteigen":[[[1,"au s"],[2,"ʃ t ai"],[0,"g ə n"]],[[1,"au s"],[2,"ʃ t ai"],[0,"g ŋ̩"]]],"auswendig":[[[1,"au"],[2,"s v ɛ n"],[0,"d ɪ k"]],[[1,"au"],[2,"s v ɛ n"],[0,"d ɪ ç"]]],"balkon":[[[0,"b a l"],[1,"k oː n"]],[[0,"b a l"],[1,"k ɔ̃ː"]]],"bedanken":[[[0,"b ə"],[1,"d a ŋ"],[0,"k ə n"]],[[0,"b ə"],[1,"d a ŋ"],[0,"k ŋ̩"]]],"begeben":[[[0,"b ə"],[1,"g eː"],[0,"b ə m"]],[[0,"b ə"],[1,"g eː"],[0,"b ə n"]]],"beigetragen":[[[1,"b ai"],[0,"g ə"],[2,"t ʀ ɑː"],[0,"g ə n"]],[[1,"b ai"],[0,"g ə"],[2,"t ʀ ɑː"],[0,"g ŋ̩"]]],"bergen":[[[1,"b ɛ ʀ"],[0,"g ə n"]],[[1,"b ɛ ʀ"],[0,"g ŋ̩"]]],"beschreiben":[[[0,"b ə"],[1,"ʃ ʀ ai"],[0,"b ə m"]],[[0,"b ə"],[1,"ʃ ʀ ai"],[0,"b ə n"]]],"billig":[[[1,"b ɪ"],[0,"l ɪ k"]],[[1,"b ɪ"],[0,"l ɪ ç"]]],"bleiben":[[[1,"b l ai"],[0,"b ə m"]],[[1,"b l ai"],[0,"b ə n"]]],"chance":[[[0,"ʃ a ŋ s"]],[[0,"ʃ ɑ̃ː s"]]],"chancen":[[[1,"ʃ a ŋ"],[0,"s ə n"]],[[1,"ʃ ɑ̃ː"],[0,"s ə n"]]],"diät":[[[0,"d iː"],[1,"ɛː t"]],[[0,"d iː"],[1,"ʔ ɛː t"]]],"dreiundfünfzig":[[[1,"d ʀ ai"],[0,"ʔ ʊ n t"],[2,"f ʏ n f"],[0,"ts ɪ k"]],[[1,"d ʀ ai"],[0,"ʔ ʊ n t"],[2,"f ʏ n f"],[0,"ts ɪ ç"]]],"dreiundsechzig":[[[1,"d ʀ ai"],[0,"ʔ ʊ n t"],[2,"z ɛ ç"],[0,"ts ɪ k"]],[[1,"d ʀ ai"],[0,"ʔ ʊ n t"],[2,"z ɛ ç"],[0,"ts ɪ ç"]]],"dreißig":[[[1,"d ʀ ai"],[0,"s ɪ k"]],[[1,"d ʀ ai"],[0,"s ɪ ç"]]],"eben":[[[1,"eː"],[0,"b ə n"]],[[1,"eː"],[0,"b ə m"]]],"eilig":[[[1,"ai"],[0,"l ɪ k"]],[[1,"ai"],[0,"l ɪ ç"]]],"einig":[[[1,"ai"],[0,"n ɪ k"]],[[1,"ai"],[0,"n ɪ ç"]]],"einundfünfzig":[[[1,"ai n"],[0,"ʔ ʊ n t"],[2,"f ʏ n f"],[0,"ts ɪ k"]],[[1,"ai n"],[0,"ʔ ʊ n t"],[2,"f ʏ n f"],[0,"ts ɪ ç"]]],"einundzwanzig":[[[1,"ai"],[0,"n ʊ n t"],[2,"ts v a n"],[0,"ts ɪ k"]],[[1,"ai"],[0,"n ʊ n t"],[2,"ts v a n"],[0,"ts ɪ ç"]]],"einundzwanzigsten":[[[1,"ai n"],[0,"ʔ ʊ n t"],[1,"ts v a n"],[0,"ts ɪ k"],[0,"s t ə n"]],[[1,"ai n"],[0,"ʔ ʊ n t"],[1,"ts v a n"],[0,"ts ɪ ç"],[0,"s t ə n"]]],"engagement":[[[0,"ɑ̃"],[0,"g a"],[0,"ʒ ə"],[1,"m ɑ̃ː"]],[[0,"ɑ̃"],[0,"g a ʒ"],[1,"m ɑ̃ː"]]],"erleben":[[[0,"ɛ ʀ"],[1,"l eː"],[0,"b ə m"]],[[0,"ɛ ʀ"],[1,"l eː"],[0,"b ə n"]]],"eventuell":[[[0,"eː"],[0,"v ɛ n"],[0,"t uː"],[1,"ɛ l"]],[[0,"eː"],[0,"v ɛ n"],[0,"t uː"],[1,"ʔ ɛ l"]]],"ewig":[[[1,"eː"],[0,"v ɪ k"]],[[1,"eː"],[0,"v ɪ ç"]]],"farben":[[[1,"f a ʀ"],[0,"b ə m"]],[[1,"f a ʀ"],[0,"b ə n"]]],"fertig":[[[1,"f ɛ ʀ"],[0,"t ɪ k"]],[[1,"f ɛ ʀ"],[0,"t ɪ ç"]]],"festlegen":[[[1,"f ɛ s t"],[2,"l eː"],[0,"g ə n"]],[[1,"f ɛ s t"],[2,"l eː"],[0,"g ŋ̩"]]],"fleißig":[[[1,"f l ai"],[0,"s ɪ k"]],[[1,"f l ai"],[0,"s ɪ ç"]]],"folgen":[[[1,"f ɔ l"],[0,"g ə n"]],[[1,"f ɔ l"],[0,"g ŋ̩"]]],"fragen":[[[1,"f ʀ ɑː"],[0,"g ə n"]],[[1,"f ʀ ɑː"],[0,"g ŋ̩"]]],"frühstücken":[[[1,"f ʀ yː"],[2,"ʃ t ʏ"],[0,"k ə n"]],[[1,"f ʀ yː"],[2,"ʃ t ʏ"],[0,"k ŋ̩"]]],"fähigkeiten":[[[1,"f ɛː"],[0,"ɪ k"],[0,"k ai"],[0,"t ə n"]],[[1,"f ɛː"],[0,"ɪ ç"],[0,"k ai"],[0,"t ə n"]]],"fünf":[[[0,"f ʏ n f"]],[[0,"f ʏ ɱ f"]]],"fünft":[[[0,"f ʏ n f t"]],[[0,"f ʏ ɱ f t"]]],"fünfundachtzig":[[[2,"f ʏ n f"],[0,"ʔ ʊ n t"],[1,"ʔ a x"],[0,"ts ɪ k"]],[[2,"f ʏ n f"],[0,"ʔ ʊ n t"],[1,"ʔ a x"],[0,"ts ɪ ç"]]],"fünfunddreißig":[[[1,"f ʏ n"],[0,"f ʊ n t"],[2,"d ʀ ai"],[0,"s ɪ k"]],[[1,"f ʏ n"],[0,"f ʊ n t"],[2,"d ʀ ai"],[0,"s ɪ ç"]]],"fünfundvierzig":[[[1,"f ʏ n f"],[0,"ʔ ʊ n t"],[2,"f ɪ ʀ"],[0,"ts ɪ k"]],[[1,"f ʏ n f"],[0,"ʔ ʊ n t"],[2,"f ɪ ʀ"],[0,"ts ɪ ç"]]],"fünfundzwanzig":[[[1,"f ʏ n"],[0,"f ʊ n t"],[2,"ts v a n"],[0,"ts ɪ k"]],[[1,"f ʏ n"],[0,"f ʊ n t"],[2,"ts v a n"],[0,"ts ɪ ç"]]],"fünfzig":[[[1,"f ʏ n f"],[0,"ts ɪ k"]],[[1,"f ʏ n f"],[0,"ts ɪ ç"]]],"geben":[[[1,"g eː"],[0,"b ə m"]],[[1,"g eː"],[0,"b ə n"]]],"geblieben":[[[0,"g ə"],[1,"b l iː"],[0,"b ə m"]],[[0,"g ə"],[1,"b l iː"],[0,"b ə n"]]],"gegeben":[[[0,"g ə"],[1,"g eː"],[0,"b ə m"]],[[0,"g ə"],[1,"g eː"],[0,"b ə n"]]],"gegenseitig":[[[1,"g eː"],[0,"g ə n"],[2,"z ai"],[0,"t ɪ k"]],[[1,"g eː"],[0,"g ə n"],[2,"z ai"],[0,"t ɪ ç"]]],"geschrieben":[[[0,"g ə"],[1,"ʃ ʀ iː"],[0,"b ə m"]],[[0,"g ə"],[1,"ʃ ʀ iː"],[0,"b ə n"]]],"geschwindigkeit":[[[0,"g ə"],[1,"ʃ v ɪ n"],[0,"d ɪ k"],[0,"k ai t"]],[[0,"g ə"],[1,"ʃ v ɪ n"],[0,"d ɪ ç"],[0,"k ai t"]]],"gestorben":[[[0,"g ə"],[1,"ʃ t ɔ ʀ"],[0,"b ə m"]],[[0,"g ə"],[1,"ʃ t ɔ ʀ"],[0,"b ə n"]]],"getrunken":[[[0,"g ə"],[1,"t ʀ ʊ ŋ"],[0,"k ə n"]],[[0,"g ə"],[1,"t ʀ ʊ ŋ"],[0,"k ŋ̩"]]],"gleichzeitig":[[[1,"g l ai ç"],[2,"ts ai"],[0,"t ɪ k"]],[[1,"g l ai ç"],[2,"ts ai"],[0,"t ɪ ç"]]],"großartig":[[[1,"g ʀ oː s"],[2,"ʔ aːɐ"],[0,"t ɪ k"]],[[1,"g ʀ oː s"],[2,"ʔ aːɐ"],[0,"t ɪ ç"]]],"günstig":[[[1,"g ʏ n"],[0,"s t ɪ k"]],[[1,"g ʏ n"],[0,"s t ɪ ç"]]],"haben":[[[1,"h ɑː"],[0,"b ə m"]],[[1,"h ɑː"],[0,"b ə n"]]],"hallig":[[[1,"h a"],[0,"l ɪ k"]],[[1,"h a"],[0,"l ɪ ç"]]],"hierbleiben":[[[1,"h iːɐ"],[2,"b l ai"],[0,"b ə m"]],[[1,"h iːɐ"],[2,"b l ai"],[0,"b ə n"]]],"ideal":[[[0,"iː"],[0,"d eː"],[1,"ɑː l"]],[[0,"iː"],[0,"d eː"],[1,"ʔ ɑː l"]]],"ideale":[[[0,"iː"],[0,"d eː"],[1,"ɑː"],[0,"l eː"]],[[0,"iː"],[0,"d eː"],[1,"ʔ ɑː"],[0,"l eː"]]],"individuell":[[[2,"ɪ n"],[0,"d iː"],[0,"v iː"],[0,"d uː"],[1,"ɛ l"]],[[2,"ɪ n"],[0,"d iː"],[0,"v iː"],[0,"d uː"],[1,"ʔ ɛ l"]]],"kilometer":[[[1,"k iː"],[0,"l oː"],[2,"m eː"],[0,"t ə ʀ"]],[[2,"k iː"],[0,"l oː"],[1,"m eː"],[0,"t ə ʀ"]]],"kredit":[[[0,"k ʀ eː"],[1,"d iː t"]],[[0,"k ʀ eː"],[1,"d ɪ t"]]],"kreditkarte":[[[0,"k ʀ eː"],[1,"d iː t"],[2,"k a ʀ"],[0,"t eː"]],[[0,"k ʀ eː"],[1,"d ɪ t"],[2,"k a ʀ"],[0,"t eː"]]],"langfristig":[[[1,"l a ŋ"],[2,"f ʀ ɪ"],[0,"s t ɪ k"]],[[1,"l a ŋ"],[2,"f ʀ ɪ"],[0,"s t ɪ ç"]]],"langweilig":[[[1,"l a ŋ"],[0,"v ai"],[0,"l ɪ k"]],[[1,"l a ŋ"],[0,"v ai"],[0,"l ɪ ç"]]],"leben":[[[1,"l eː"],[0,"b ə m"]],[[1,"l eː"],[0,"b ə n"]]],"legen":[[[1,"l eː"],[0,"g ə n"]],[[1,"l eː"],[0,"g ŋ̩"]]],"leipzig":[[[1,"l ai p"],[0,"ts ɪ k"]],[[1,"l ai p"],[0,"ts ɪ ç"]]],"lustig":[[[1,"l ʊ"],[0,"s t ɪ k"]],[[1,"l ʊ"],[0,"s t ɪ ç"]]],"mitzuschreiben":[[[1,"m ɪ t"],[0,"ts uː"],[2,"ʃ ʀ ai"],[0,"b ə m"]],[[1,"m ɪ t"],[0,"ts uː"],[2,"ʃ ʀ ai"],[0,"b ə n"]]],"neben":[[[1,"n eː"],[0,"b ə m"]],[[1,"n eː"],[0,"b ə n"]]],"nervig":[[[1,"n ɛ ʀ"],[0,"f ɪ k"]],[[1,"n ɛ ʀ"],[0,"f ɪ ç"]]],"neuigkeiten":[[[1,"n ɔɪ"],[0,"ɪ k"],[0,"k ai"],[0,"t ə n"]],[[1,"n ɔɪ"],[0,"ɪ ç"],[0,"k ai"],[0,"t ə n"]]],"neununddreißig":[[[1,"n ɔɪ"],[0,"n ʊ n t"],[2,"d ʀ ai"],[0,"s ɪ k"]],[[1,"n ɔɪ"],[0,"n ʊ n t"],[2,"d ʀ ai"],[0,"s ɪ ç"]]],"neunundfünfzig":[[[1,"n ɔɪ n"],[0,"ʔ ʊ n t"],[2,"f ʏ n f"],[0,"ts ɪ k"]],[[1,"n ɔɪ n"],[0,"ʔ ʊ n t"],[2,"f ʏ n f"],[0,"ts ɪ ç"]]],"neunundneunzig":[[[1,"n ɔɪ n"],[0,"ʔ ʊ n t"],[1,"n ɔɪ n"],[0,"ts ɪ k"]],[[1,"n ɔɪ n"],[0,"ʔ ʊ n t"],[1,"n ɔɪ n"],[0,"ts ɪ ç"]]],"neunzig":[[[1,"n ɔɪ n"],[0,"ts ɪ k"]],[[1,"n ɔɪ n"],[0,"ts ɪ ç"]]],"niedrig":[[[1,"n iː"],[0,"d ʀ ɪ k"]],[[1,"n iː"],[0,"d ʀ ɪ ç"]]],"norwegen":[[[1,"n ɔ ʀ"],[2,"v eː"],[0,"g ə n"]],[[1,"n ɔ ʀ"],[2,"v eː"],[0,"g ŋ̩"]]],"notwendig":[[[1,"n oː"],[0,"t v ɛ n"],[0,"d ɪ k"]],[[1,"n oː"],[0,"t v ɛ n"],[0,"d ɪ ç"]]],"nötig":[[[1,"n øː"],[0,"t ɪ k"]],[[1,"n øː"],[0,"t ɪ ç"]]],"oben":[[[1,"oː"],[0,"b ə m"]],[[1,"oː"],[0,"b ə n"]]],"pension":[[[0,"p a ŋ"],[1,"z j oː n"]],[[0,"p ɑ̃"],[1,"z j oː n"]],[[0,"p ɛ n"],[1,"z j oː n"]],[[0,"p ɑ̃"],[1,"s j oː n"]]],"pflegen":[[[1,"pf l eː"],[0,"g ə n"]],[[1,"pf l eː"],[0,"g ŋ̩"]]],"proben":[[[1,"p ʀ oː"],[0,"b ə m"]],[[1,"p ʀ oː"],[0,"b ə n"]]],"pullover":[[[0,"p ʊ"],[1,"l oː"],[0,"v ə ʀ"]],[[0,"p ʊ l"],[1,"ʔ oː"],[0,"v ə ʀ"]]],"rechtzeitig":[[[1,"ʀ ɛ ç t"],[2,"ts ai"],[0,"t ɪ k"]],[[1,"ʀ ɛ ç t"],[2,"ts ai"],[0,"t ɪ ç"]]],"regelmäßig":[[[1,"ʀ eː"],[0,"g ə l"],[2,"m ɛː"],[0,"s ɪ k"]],[[1,"ʀ eː"],[0,"g ə l"],[2,"m ɛː"],[0,"s ɪ ç"]]],"restaurant":[[[0,"ʀ ɛ"],[0,"s t oː"],[1,"ʀ ɑ̃ː"]],[[2,"ʀ ɛ"],[0,"s t oː"],[1,"ʀ a n t"]]],"restaurants":[[[0,"ʀ ɛ"],[0,"s t oː"],[1,"ʀ ɑ̃ː s"]],[[2,"ʀ ɛ"],[0,"s t oː"],[1,"ʀ a ŋ s"]]],"richtig":[[[1,"ʀ ɪ"],[0,"ç t ɪ k"]],[[1,"ʀ ɪ"],[0,"ç t ɪ ç"]]],"riesig":[[[1,"ʀ iː"],[0,"z ɪ k"]],[[1,"ʀ iː"],[0,"z ɪ ç"]]],"ruhig":[[[1,"ʀ uː"],[0,"ɪ k"]],[[1,"ʀ uː"],[0,"ɪ ç"]]],"sagen":[[[1,"z ɑː"],[0,"g ə n"]],[[1,"z ɑː"],[0,"g ŋ̩"]]],"schmutzig":[[[1,"ʃ m ʊ"],[0,"ts ɪ k"]],[[1,"ʃ m ʊ"],[0,"ts ɪ ç"]]],"schreiben":[[[1,"ʃ ʀ ai"],[0,"b ə m"]],[[1,"ʃ ʀ ai"],[0,"b ə n"]]],"schwierig":[[[1,"ʃ v iː"],[0,"ʀ ɪ k"]],[[1,"ʃ v iː"],[0,"ʀ ɪ ç"]]],"schwierigkeit":[[[1,"ʃ v iː"],[0,"ʀ ɪ k"],[0,"k ai t"]],[[1,"ʃ v iː"],[0,"ʀ ɪ ç"],[0,"k ai t"]]],"schwierigkeiten":[[[1,"ʃ v iː"],[0,"ʀ ɪ k"],[0,"k ai"],[0,"t ə n"]],[[1,"ʃ v iː"],[0,"ʀ ɪ ç"],[0,"k ai"],[0,"t ə n"]]],"sechsundvierzig":[[[2,"z ɛ k s"],[0,"ʔ ʊ n t"],[1,"f ɪ ʀ"],[0,"ts ɪ k"]],[[2,"z ɛ k s"],[0,"ʔ ʊ n t"],[1,"f ɪ ʀ"],[0,"ts ɪ ç"]]],"sechzigsten":[[[1,"z ɛ ç"],[0,"ts ɪ k"],[0,"s t ə n"]],[[1,"z ɛ ç"],[0,"ts ɪ ç"],[0,"s t ə n"]]],"selbstständig":[[[1,"z ɛ l p s t"],[0,"ʃ t ɛ n"],[0,"d ɪ k"]],[[1,"z ɛ l p s t"],[0,"ʃ t ɛ n"],[0,"d ɪ ç"]]],"sieben":[[[1,"z iː"],[0,"b ə m"]],[[1,"z iː"],[0,"b ə n"]]],"siebenunddreißig":[[[1,"z iː"],[0,"b ə"],[0,"n ʊ n t"],[2,"d ʀ ai"],[0,"s ɪ k"]],[[1,"z iː"],[0,"b ə"],[0,"n ʊ n t"],[2,"d ʀ ai"],[0,"s ɪ ç"]]],"siebenundzwanzig":[[[1,"z iː"],[0,"b ə"],[0,"n ʊ n t"],[2,"ts v a n"],[0,"ts ɪ k"]],[[1,"z iː"],[0,"b ə"],[0,"n ʊ n t"],[2,"ts v a n"],[0,"ts ɪ ç"]]],"sonnig":[[[1,"z ɔ"],[0,"n ɪ k"]],[[1,"z ɔ"],[0,"n ɪ ç"]]],"spontan":[[[0,"s p ɔ n"],[1,"t ɑː n"]],[[0,"ʃ p ɔ n"],[1,"t ɑː n"]]],"stressig":[[[1,"ʃ t ʀ ɛ"],[0,"s ɪ k"]],[[1,"ʃ t ʀ ɛ"],[0,"s ɪ ç"]]],"ständig":[[[1,"ʃ t ɛ n"],[0,"d ɪ k"]],[[1,"ʃ t ɛ n"],[0,"d ɪ ç"]]],"tagen":[[[1,"t ɑː"],[0,"g ə n"]],[[1,"t ɑː"],[0,"g ŋ̩"]]],"theater":[[[0,"t eː"],[1,"ɑː"],[0,"t ə ʀ"]],[[0,"t eː"],[1,"ʔ ɑː"],[0,"t ə ʀ"]]],"theaterstück":[[[0,"t eː"],[1,"ɑː"],[0,"t ə ʀ"],[2,"ʃ t ʏ k"]],[[0,"t eː"],[1,"ʔ ɑː"],[0,"t ə ʀ"],[2,"ʃ t ʏ k"]]],"traurig":[[[1,"t ʀ au"],[0,"ʀ ɪ k"]],[[1,"t ʀ au"],[0,"ʀ ɪ ç"]]],"trinken":[[[1,"t ʀ ɪ ŋ"],[0,"k ə n"]],[[1,"t ʀ ɪ ŋ"],[0,"k ŋ̩"]]],"trocken":[[[1,"t ʀ ɔ"],[0,"k ə n"]],[[1,"t ʀ ɔ"],[0,"k ŋ̩"]]],"tätig":[[[1,"t ɛː"],[0,"t ɪ k"]],[[1,"t ɛː"],[0,"t ɪ ç"]]],"tätigkeit":[[[1,"t ɛː"],[0,"t ɪ k"],[0,"k ai t"]],[[1,"t ɛː"],[0,"t ɪ ç"],[0,"k ai t"]]],"unabhängigkeit":[[[1,"ʊ n"],[0,"ʔ a p"],[2,"h ɛ"],[0,"ŋ ɪ k"],[0,"k ai t"]],[[1,"ʊ n"],[0,"ʔ a p"],[2,"h ɛ"],[0,"ŋ ɪ ç"],[0,"k ai t"]]],"ungeduldig":[[[1,"ʊ n"],[0,"g ə"],[0,"d ʊ l"],[0,"d ɪ k"]],[[1,"ʊ n"],[0,"g ə"],[0,"d ʊ l"],[0,"d ɪ ç"]]],"unterschreiben":[[[2,"ʊ n"],[0,"t ə ʀ"],[1,"ʃ ʀ ai"],[0,"b ə m"]],[[2,"ʊ n"],[0,"t ə ʀ"],[1,"ʃ ʀ ai"],[0,"b ə n"]]],"unterschrieben":[[[2,"ʊ n"],[0,"t ə ʀ"],[1,"ʃ ʀ iː"],[0,"b ə m"]],[[2,"ʊ n"],[0,"t ə ʀ"],[1,"ʃ ʀ iː"],[0,"b ə n"]]],"venedig":[[[0,"v eː"],[1,"n eː"],[0,"d ɪ k"]],[[0,"v eː"],[1,"n eː"],[0,"d ɪ ç"]]],"vielseitig":[[[1,"f iː l"],[2,"z ai"],[0,"t ɪ k"]],[[1,"f iː l"],[2,"z ai"],[0,"t ɪ ç"]]],"vierunddreißig":[[[1,"f iːɐ"],[0,"ʊ n t"],[2,"d ʀ ai"],[0,"s ɪ k"]],[[1,"f iːɐ"],[0,"ʊ n t"],[2,"d ʀ ai"],[0,"s ɪ ç"]]],"vierundzwanzig":[[[1,"f iːɐ"],[0,"ʊ n t"],[2,"ts v a n"],[0,"ts ɪ k"]],[[1,"f iːɐ"],[0,"ʊ n t"],[2,"ts v a n"],[0,"ts ɪ ç"]]],"vorschreiben":[[[1,"f oːɐ"],[2,"ʃ ʀ ai"],[0,"b ə m"]],[[1,"f oːɐ"],[2,"ʃ ʀ ai"],[0,"b ə n"]]],"vorsichtig":[[[1,"f oːɐ"],[2,"z ɪ"],[0,"ç t ɪ k"]],[[1,"f oːɐ"],[2,"z ɪ"],[0,"ç t ɪ ç"]]],"völlig":[[[1,"f œ"],[0,"l ɪ k"]],[[1,"f œ"],[0,"l ɪ ç"]]],"wahnsinnig":[[[1,"v ɑː n"],[2,"z ɪ"],[0,"n ɪ k"]],[[1,"v ɑː n"],[2,"z ɪ"],[0,"n ɪ ç"]]],"weiträumig":[[[1,"v ai"],[2,"t ʀ ɔɪ"],[0,"m ɪ k"]],[[1,"v ai"],[2,"t ʀ ɔɪ"],[0,"m ɪ ç"]]],"wenig":[[[1,"v eː"],[0,"n ɪ k"]],[[1,"v eː"],[0,"n ɪ ç"]]],"wenigstens":[[[1,"v eː"],[0,"n ɪ k"],[0,"s t ə n s"]],[[1,"v eː"],[0,"n ɪ ç"],[0,"s t ə n s"]]],"wichtig":[[[1,"v ɪ"],[0,"ç t ɪ k"]],[[1,"v ɪ"],[0,"ç t ɪ ç"]]],"wichtigste":[[[1,"v ɪ"],[0,"ç t ɪ k"],[0,"s t eː"]],[[1,"v ɪ"],[0,"ç t ɪ ç"],[0,"s t eː"]]],"wichtigsten":[[[1,"v ɪ"],[0,"ç t ɪ k"],[0,"s t ə n"]],[[1,"v ɪ"],[0,"ç t ɪ ç"],[0,"s t ə n"]]],"wichtigster":[[[1,"v ɪ"],[0,"ç t ɪ k"],[0,"s t ə ʀ"]],[[1,"v ɪ"],[0,"ç t ɪ ç"],[0,"s t ə ʀ"]]],"windig":[[[1,"v ɪ n"],[0,"d ɪ k"]],[[1,"v ɪ n"],[0,"d ɪ ç"]]],"witzig":[[[1,"v ɪ"],[0,"ts ɪ k"]],[[1,"v ɪ"],[0,"ts ɪ ç"]]],"wolkig":[[[1,"v ɔ l"],[0,"k ɪ k"]],[[1,"v ɔ l"],[0,"k ɪ ç"]]],"zeigen":[[[1,"ts ai"],[0,"g ə n"]],[[1,"ts ai"],[0,"g ŋ̩"]]],"zornig":[[[1,"ts ɔ ʀ"],[0,"n ɪ k"]],[[1,"ts ɔ ʀ"],[0,"n ɪ ç"]]],"zufällig":[[[1,"ts uː"],[0,"f ɛ"],[0,"l ɪ k"]],[[1,"ts uː"],[0,"f ɛ"],[0,"l ɪ ç"]]],"zusammenzuleben":[[[0,"ts uː"],[1,"z a"],[0,"m ə n"],[0,"ts uː"],[2,"l eː"],[0,"b ə m"]],[[0,"ts uː"],[1,"z a"],[0,"m ə n"],[0,"ts uː"],[2,"l eː"],[0,"b ə n"]]],"zuständig":[[[1,"ts uː"],[2,"ʃ t ɛ n"],[0,"d ɪ k"]],[[1,"ts uː"],[2,"ʃ t ɛ n"],[0,"d ɪ ç"]]],"zuverlässig":[[[1,"ts uː"],[0,"f ɛ ʀ"],[2,"l ɛ"],[0,"s ɪ k"]],[[1,"ts uː"],[0,"f ɛ ʀ"],[2,"l ɛ"],[0,"s ɪ ç"]]],"zuverlässigkeit":[[[1,"ts uː"],[0,"f ɛ ʀ"],[2,"l ɛ"],[0,"s ɪ k"],[0,"k ai t"]],[[1,"ts uː"],[0,"f ɛ ʀ"],[2,"l ɛ"],[0,"s ɪ ç"],[0,"k ai t"]]],"zwanzig":[[[1,"ts v a n"],[0,"ts ɪ k"]],[[1,"ts v a n"],[0,"ts ɪ ç"]]],"zwanzigsten":[[[1,"ts v a n"],[0,"ts ɪ k"],[0,"s t ə n"]],[[1,"ts v a n"],[0,"ts ɪ ç"],[0,"s t ə n"]]],"zweiundsechzig":[[[1,"ts v ai"],[0,"ʔ ʊ n t"],[2,"z ɛ ç"],[0,"ts ɪ k"]],[[1,"ts v ai"],[0,"ʔ ʊ n t"],[2,"z ɛ ç"],[0,"ts ɪ ç"]]],"zweiundvierzig":[[[1,"ts v ai"],[0,"ʔ ʊ n t"],[2,"f ɪ ʀ"],[0,"ts ɪ k"]],[[1,"ts v ai"],[0,"ʔ ʊ n t"],[2,"f ɪ ʀ"],[0,"ts ɪ ç"]]],"zweiundzwanzig":[[[1,"ts v ai"],[0,"ʊ n t"],[2,"ts v a n"],[0,"ts ɪ k"]],[[1,"ts v ai"],[0,"ʊ n t"],[2,"ts v a n"],[0,"ts ɪ ç"]]],"übertrieben":[[[0,"yː"],[0,"b ə ʀ"],[1,"t ʀ iː"],[0,"b ə m"]],[[0,"yː"],[0,"b ə ʀ"],[1,"t ʀ iː"],[0,"b ə n"]]],"übrig":[[[1,"yː"],[0,"b ʀ ɪ k"]],[[1,"yː"],[0,"b ʀ ɪ ç"]]]}));
+function dd1293Key(syllables){
+ return syllables.flatMap(s=>s.phones.map(p=>p.ipa.replace(/^[ʁrɾ]$/u,'ʀ').replace(/^aɪ$/u,'ai').replace(/^aʊ$/u,'au').replace(/^aː$/u,'ɑː'))).join(' ');
+}
+function dd1293Shape(syllables){return syllables.map(s=>(s.stress??0)+':'+dd1293Key([s])).join('|')}
+function dd1293Build(reading){
+ return reading.map(([stress,phones])=>({text:'',stress,tone:null,tone_lexical:null,tone_alts:[],phones:phones.split(' ').map(ipa=>({ipa,nucleus:DE_VOWEL.test(ipa)||ipa.includes('̩'),alts:[],tense:null,length:null}))}));
+}
+function dd1293Options(w,text){
+ if(!w||w.uncertain!==false||w.oov!==false||!validDeSpan(w,text)||!Array.isArray(w.syllables)||!w.syllables.length)return [];
+ const lex=DD1293_LEX.get(w.text.toLocaleLowerCase('de'));if(!lex)return [];
+ const source=w.syllables,readings=lex.map(dd1293Build).filter(s=>s.every(y=>y.phones.filter(p=>p.nucleus).length===1));
+ const shape=dd1293Shape(source);
+ // For a monosyllable the model can mark primary or no stress; otherwise
+ // require matching primary stress and matching sequence of sounds.
+ const mono=source.length===1;
+ if(!readings.some(s=>dd1293Shape(s)===shape||(mono&&s.length===1&&dd1293Key(s)===dd1293Key(source))))return [];
+ const proposed=readings.filter(s=>dd1293Shape(s)!==shape&&!(mono&&s.length===1&&dd1293Key(s)===dd1293Key(source))).map(s=>{
+  if(mono&&s.length===1)s[0].stress=source[0].stress;
+  return s;
+ });
+ // Enrich the complete alternative with the SAME previously enabled
+ // contextual rules, without inventing independent lexical combinations.
+ return proposed;
+}
+function dd1293Expand(target){
+ if(!dd126VariantsOn||target?.lang!=='de'||!Array.isArray(target.words))return target;
+ let result;
+ for(const [i,w] of target.words.entries()){
+  const options=dd1293Options(w,target.text);
+  if(!options.length)continue;
+  const known=new Set((w.alternatives||[]).map(dd1293Shape));
+  const fresh=options.filter(s=>!known.has(dd1293Shape(s))).slice(0,Math.max(0,16-(w.alternatives||[]).length));
+  if(fresh.length){result??=structuredClone(target);const rw=result.words[i];rw.alternatives=[...(rw.alternatives||[]),...fresh]}
+ }
+ return result||target;
+}
+// Re-score a single established allophonic realization from the prior
+// rules in any card, including future imported cards, on a contradictory
+// near-zero word score. A different lexical vowel, deletion, or unreviewed
+// variant is never created by this fallback.
+function dd1293AllophoneOptions(w,text){
+ if(!w||w.uncertain!==false||w.oov!==false||!validDeSpan(w,text)||!Array.isArray(w.syllables))return [];
+ const forms=[],flat=w.syllables.flatMap((s,si)=>s.phones.map((p,pi)=>({p,s,si,pi})));
+ const lower=w.text.toLocaleLowerCase('de');
+ for(let i=0;i<flat.length;i++){
+  const {p,s,si,pi}=flat[i];
+  for(const [alt] of p.alts||[]){
+   if(!alt||alt===p.ipa)continue;
+   const safe=DE_RHOTICS.includes(p.ipa)&&DE_RHOTICS.includes(alt)
+    || p.nucleus&&/(?:eu|äu)/u.test(lower)&&['ɔɪ','ɔʏ'].includes(p.ipa)&&['ɔɪ','ɔʏ'].includes(alt)
+    || p.nucleus&&lower.includes('ä')&&p.ipa==='ɛː'&&alt==='eː'
+    || p.nucleus&&i===flat.length-1&&lower.endsWith('e')&&[0,null].includes(s.stress)&&((['e','eː'].includes(p.ipa)&&alt==='ə')||(p.ipa==='ə'&&['e','eː'].includes(alt)))
+    || !p.nucleus&&i===flat.length-1&&lower.endsWith('ig')&&(DD124_IG.has(lower)||DD126_IG_MORE.has(lower))&&((p.ipa==='ç'&&alt==='k')||(p.ipa==='k'&&alt==='ç'))
+    || !p.nucleus&&i===0&&DD126_CH.get(lower)?.includes(p.ipa)&&DD126_CH.get(lower)?.includes(alt);
+   if(!safe)continue;
+   const v=structuredClone(w.syllables),q=v[si].phones[pi],previous=q.ipa;
+   q.ipa=alt;q.alts=q.alts.filter(a=>a[0]!==alt&&a[0]!==previous);
+   forms.push(v);
+  }
+ }
+ return forms;
+}
+function dd1293Disagreement(w){
+ // Do not infer word correctness solely from phone scores; stress, length,
+ // identity and presence also contribute to the engine's word probability.
+ if(!w||w.omitted||!Number.isFinite(w.prob)||w.prob>=.005||!Array.isArray(w.phones)||!w.phones.length)return false;
+ const scores=w.phones.map(p=>p.prob);return scores.every(p=>Number.isFinite(p)&&p>=.5)&&scores.reduce((a,b)=>a+b,0)/scores.length>=.85;
+}
+function dd1293ValidResult(result,target){
+ return Number.isFinite(result?.prob)&&Number.isFinite(result.completeness)&&Array.isArray(result.words)&&result.words.length===target.words.length&&result.words.every((w,i)=>w.text===target.words[i].text&&Number.isFinite(w.prob));
+}
+function dd1293Improves(base,next,i,target){
+ if(!dd1293ValidResult(next,target)||next.completeness+1e-6<base.completeness||next.prob+1e-6<base.prob)return false;
+ const a=base.words[i],b=next.words[i];if(b.omitted||!(b.prob>=a.prob+.04))return false;
+ if(Number.isFinite(b.present_prob)&&b.present_prob<.5)return false;
+ // Keep the entire engine result. Reject an alternative that steals
+ // alignment from another word, even if its own probability increases.
+ for(let j=0;j<base.words.length;j++){
+  const x=base.words[j],y=next.words[j];
+  if(j!==i&&((!x.omitted&&y.omitted)||y.prob<x.prob-.08))return false;
+ }
+ if(Number.isFinite(a.start)&&Number.isFinite(a.end)&&Number.isFinite(b.start)&&Number.isFinite(b.end)&&a.end>a.start&&b.end>b.start){
+  const overlap=Math.max(0,Math.min(a.end,b.end)-Math.max(a.start,b.start));
+  if(overlap<.5*Math.min(a.end-a.start,b.end-b.start))return false;
+ }
+ return true;
+}
+async function dd1293Rescore(engine,audio,target,base,onProgress=()=>{}){
+ if(!dd126VariantsOn||!dd1293ValidResult(base,target))return {result:base,checks:0,accepted:0};
+ let result=base,working=target,checks=0,accepted=0;
+ // An alternate full-word target is explicitly scored: some German engine
+ // builds do not rescore word.alternatives automatically. Bound the extra
+ // work on mobiles, prioritizing the discrepant scores rather than good words.
+ const candidates=target.words.map((w,i)=>{
+  const options=dd1293Options(w,target.text);
+  if(dd1293Disagreement(base.words[i]))options.push(...dd1293AllophoneOptions(w,target.text));
+  return {i,options:[...new Map(options.map(s=>[dd1293Shape(s),s])).values()]};
+ })
+  .filter(c=>c.options.length&&!base.words[c.i].omitted&&base.words[c.i].prob<.90)
+  .sort((a,b)=>Number(dd1293Disagreement(base.words[b.i]))-Number(dd1293Disagreement(base.words[a.i]))||base.words[a.i].prob-base.words[b.i].prob);
+ for(const {i,options} of candidates){
+  if(checks>=4)break;
+  let best=result,bestTarget=working;
+  for(const s of options){
+   if(checks>=4)break;
+   let trial=structuredClone(working);
+   const tw=trial.words[i];
+   // Retain original contextual rules in the rest of the sentence.
+   // Preserve original phone alternatives for identical phones only at
+   // identical locations; otherwise the lexical alternative is independent.
+   tw.syllables=structuredClone(s);tw.alternatives=[];
+   trial=dd126Expand(expandGermanTarget(trial).target).target;
+   onProgress(++checks);
+   // Worker score() may transfer its input buffer. Every run gets a copy.
+   let tested;
+   try{tested=await engine.score(audio.slice(),trial)}catch(e){
+    // A valid first score must never be lost because an optional extra
+    // analysis fails, e.g. due to a mobile memory limit.
+    console.warn('Optional pronunciation check interrupted',e);
+    return {result:best,checks,accepted:accepted+Number(best!==result),failed:true};
+   }
+   if(dd1293Improves(best,tested,i,trial)){best=tested;bestTarget=trial;}
+  }
+  if(best!==result){result=best;working=bestTarget;accepted++}
+ }
+ return {result,checks,accepted};
+}
+
 function germanScoringTarget(target){
- let prior;try{prior=expandGermanTarget(dd124Target(target)).target}catch(e){console.warn('Natural pronunciation reference not expanded; using stored reference',e);return target}try{return dd126Expand(prior).target}catch(e){console.warn('V1.26 variant expansion failed; using V1.25 reference',e);return prior}
+ let prior;try{prior=expandGermanTarget(dd124Target(target)).target}catch(e){console.warn('Natural pronunciation reference not expanded; using stored reference',e);return target}try{return dd1293Expand(dd126Expand(prior).target)}catch(e){console.warn('V1.26 variant expansion failed; using V1.25 reference',e);return prior}
 }
 
 
@@ -1155,7 +1309,11 @@ function renderWords(attempt){
  const bad=[];
  for(const w of attempt.words){
   const d=document.createElement('div');d.className='word';const row=document.createElement('div');row.className='between';row.dir='ltr';const b=document.createElement('button');b.textContent='🔊 '+w.text;b.lang='de';b.onclick=()=>speak(w.text);const score=document.createElement('strong');score.textContent=w.omitted?'لم تُنطق':w.score===null?'—':w.score+'%';score.style.color=scoreInk(w.score);row.append(b,score);d.append(row);
-  const phones=document.createElement('div');phones.className='phones';for(const p of w.phones){const s=document.createElement('span');s.className='phone';s.textContent=p.ipa+' '+(p.score===null?'—':p.score+'%');s.style.color=scoreInk(p.score);phones.append(s)}d.append(phones);$('words').append(d);
+  const phones=document.createElement('div');phones.className='phones';for(const p of w.phones){const s=document.createElement('span');s.className='phone';s.textContent=p.ipa+' '+(p.score===null?'—':p.score+'%');s.style.color=scoreInk(p.score);phones.append(s)}d.append(phones);
+  if(dd1293Disagreement({prob:w.score===null?null:w.score/100,omitted:w.omitted,phones:w.phones.map(p=>({prob:p.score===null?null:p.score/100}))})){
+   const hint=document.createElement('p');hint.className='muted';hint.textContent='درجة الكلمة لا تتوافق ظاهريًا مع درجات الأصوات. يشمل تقييم الكلمة النبر والمدة وهوية الصوت أيضًا؛ لم يُرفع التقييم اصطناعيًا.';d.append(hint);
+  }
+  $('words').append(d);
   if(w.omitted||w.score!==null&&w.score<profile().goal)bad.push(w);
  }
  const unique=[...new Map(bad.sort((a,b)=>(a.omitted?-1:a.score??100)-(b.omitted?-1:b.score??100)).map(w=>[w.text,w])).values()].slice(0,8);
@@ -1186,7 +1344,7 @@ $('ipa-standard-variants').onchange=()=>{
  if(!requireManager()||phase!=='idle'){$('ipa-standard-variants').checked=dd126VariantsOn;return}
  const requested=$('ipa-standard-variants').checked;
  try{localStorage.setItem(DD126_KEY,requested?'on':'off');dd126VariantsOn=requested}catch{$('ipa-standard-variants').checked=dd126VariantsOn;return}
- $('ipa-variants-status').textContent=dd126VariantsOn?'البدائل الموثوقة الجديدة مفعّلة لجميع المتدربين.':'عُطّلت إضافات V1.26 فقط؛ بقيت قواعد V1.25 والإعدادات السابقة.';
+ $('ipa-variants-status').textContent=dd126VariantsOn?'البدائل الموثوقة الجديدة مفعّلة لجميع المتدربين.':'عُطّلت إضافات V1.26 وV1.29.3؛ بقيت قواعد V1.25 والإعدادات السابقة.';
  renderIPAReference();dd125ResetCompare();dd125CompareControls();
 };
 $('ipa-target-corrections').checked=dd124TargetsOn;
@@ -1380,23 +1538,28 @@ async function record(){
     const originalSeconds=prepared.original/16000,removedSeconds=prepared.removed/16000,analysisSeconds=originalSeconds-removedSeconds,fastWasEnabled=fastEvaluation;
     const scoringTarget=germanScoringTarget(item.target);
     decodeEnd=performance.now();scoringNow=true;
-    const runScore=audio=>engine.score(audio,engine.background?scoringTarget:structuredClone(scoringTarget));
-    let r=await runScore(prepared.samples),fullCheck=false;
+    const runScore=audio=>engine.score(audio.slice(),structuredClone(scoringTarget));
+    let r=await runScore(prepared.samples),fullCheck=false,scoredAudio=prepared.samples;
     // Edge trimming may affect forced alignment. For a weak or incomplete
     // shortened evaluation, keep the full-recording evaluation instead.
     // The full sample buffer is still available: trimming creates a copy.
-    if(prepared.removed>0&&(!Number.isFinite(r?.prob)||r.prob<.70||r.completeness!==1||!Array.isArray(r.words)||r.words.some(w=>w.omitted))){
+    if(prepared.removed>0&&(!Number.isFinite(r?.prob)||r.prob<.70||r.completeness!==1||!Array.isArray(r.words)||r.words.some(w=>w.omitted||dd1293Disagreement(w)))){
      fullCheck=true;
-     r=await runScore(samples);
+     r=await runScore(samples);scoredAudio=samples;
     }
+    let alternate;
+    try{alternate=await dd1293Rescore(engine,scoredAudio,scoringTarget,r,n=>status('جارٍ التحقق من بدائل النطق المعتمدة… '+n))}
+    catch(e){console.warn('Optional pronunciation review failed',e);alternate={result:r,checks:0,accepted:0,failed:true}}
+    r=alternate.result;
+    if(alternate.failed){try{engine?.close?.()}catch{}engine=null;engineText='';engineProgress=null;autoAttempted=true;}
     scoringNow=false;scoreEnd=performance.now();clearInterval(refreshTimer);const n=pct(r.prob);if(n===null)throw Error('نتيجة غير صالحة');
     const words=(Array.isArray(r.words)?r.words:[]).map(w=>({text:str(w.text,100),score:pct(w.prob),omitted:!!w.omitted,phones:(Array.isArray(w.phones)?w.phones:[]).map(p=>({ipa:str(p.ipa,30),score:pct(p.prob)}))}));
     const attempt={score:n,goal,date:new Date().toISOString(),completeness:pct(r.completeness),words};
     // Save before animation, so an interrupted animation cannot lose a completed result.
     const saved=await saveAttempt(who,item.id,attempt);if(saved){(who.history[item.id]??=[]).push(attempt);spy?.event('score',who)}saveEnd=performance.now();lastReached=saved&&n>=goal;lastAttemptGoal=goal;
     gauge(0);scoringView();renderWords(attempt);await animateScore(n,goal);const elapsed=((performance.now()-begin)/1000).toFixed(1);
-    $('timing-details').hidden=false;$('timing-breakdown').textContent='تجهيز الصوت: '+((decodeEnd-begin)/1000).toFixed(1)+' ث · تحليل المحرك: '+((scoreEnd-decodeEnd)/1000).toFixed(1)+' ث · حفظ النتيجة: '+((saveEnd-scoreEnd)/1000).toFixed(1)+' ث · عرض النتيجة: '+((performance.now()-saveEnd)/1000).toFixed(1)+' ث'+' · مدة التسجيل: '+originalSeconds.toFixed(1)+' ث'+(fullCheck?' · تحليل أولي: '+analysisSeconds.toFixed(1)+' ث؛ ثم إعادة تقييم التسجيل الكامل احتياطيًا لنتيجة ضعيفة أو غير مكتملة.':' · مدة الصوت المحلّل: '+analysisSeconds.toFixed(1)+' ث'+(removedSeconds>0?' · صمت الأطراف المستبعد: '+removedSeconds.toFixed(1)+' ث':fastWasEnabled?' · لم يُستبعد صمت من الأطراف.':' · التقييم الكامل دون اختصار.'));
-    status((n>=who.goal?'حققت الهدف النهائي!':n>=goal?'حققت الهدف المرحلي!':'أعد المحاولة بهدوء.')+' · '+elapsed+' ثانية'+(saved?'':' · تعذر حفظ النتيجة'));
+    $('timing-details').hidden=false;$('timing-breakdown').textContent='تجهيز الصوت: '+((decodeEnd-begin)/1000).toFixed(1)+' ث · تحليل المحرك: '+((scoreEnd-decodeEnd)/1000).toFixed(1)+' ث · حفظ النتيجة: '+((saveEnd-scoreEnd)/1000).toFixed(1)+' ث · عرض النتيجة: '+((performance.now()-saveEnd)/1000).toFixed(1)+' ث'+' · مدة التسجيل: '+originalSeconds.toFixed(1)+' ث'+(fullCheck?' · تحليل أولي: '+analysisSeconds.toFixed(1)+' ث؛ ثم إعادة تقييم التسجيل الكامل احتياطيًا لنتيجة ضعيفة أو غير مكتملة.':' · مدة الصوت المحلّل: '+analysisSeconds.toFixed(1)+' ث'+(removedSeconds>0?' · صمت الأطراف المستبعد: '+removedSeconds.toFixed(1)+' ث':fastWasEnabled?' · لم يُستبعد صمت من الأطراف.':' · التقييم الكامل دون اختصار.'))+(alternate.checks?' · بدائل مفحوصة: '+alternate.checks+'؛ كلمات اعتُمد فيها بديل: '+alternate.accepted+'.':'')+(alternate.failed?' · تعذّر إكمال فحص البدائل؛ حُفظت آخر نتيجة صالحة.':'');
+    status((n>=who.goal?'حققت الهدف النهائي!':n>=goal?'حققت الهدف المرحلي!':'أعد المحاولة بهدوء.')+' · '+elapsed+' ثانية'+(saved?'':' · تعذر حفظ النتيجة')+(alternate.failed?' · تعذّر إكمال الفحص الإضافي.':''));
     if(saved)advanceScore=n;
    }catch(e){const message=String(e.message||e);if(scoringNow){engine?.close?.();engine=null;engineText='';engineProgress=null;autoAttempted=true}status(/bad_alloc|out of memory|memory access/i.test(message)?'لم يكتمل التقييم بسبب ذاكرة المحرك، وليس مستوى نطقك. يمكنك سماع تسجيلك؛ أعد تحميل المحرك وحاول لاحقًا.':'لم يكتمل التقييم: '+message)}finally{clearInterval(refreshTimer);if(ctx)try{await ctx.close()}catch{}rec=null;phase='idle';controls();if(advanceScore!==null)startAutoAdvance(advanceScore,who,item)}
   };
@@ -1822,7 +1985,7 @@ function download(name,data,compact=false){const blob=new Blob([JSON.stringify(d
 async function makeLessonExport(items,{audit=false,compress=false,scope='all',allowed=()=>true,onProgress=()=>{}}={}){
  const encoder=new TextEncoder(),count=items.length;
  if(!count)throw Error('لا توجد بطاقات في النطاق المختار.');
- const header=audit?JSON.stringify({format:'deutsch-drill-ipa-audit-v1',scope,count,appVersion:'V1.29.2',targetMode:'effective',standardVariants:dd126VariantsOn,lexicalCorrections:dd124TargetsOn,exportedAt:new Date().toISOString()}).slice(0,-1)+',"lessons":[':'{"format":"deutsch-drill-pack-v1","lessons":[';
+ const header=audit?JSON.stringify({format:'deutsch-drill-ipa-audit-v1',scope,count,appVersion:'V1.29.3',targetMode:'effective',standardVariants:dd126VariantsOn,lexicalCorrections:dd124TargetsOn,exportedAt:new Date().toISOString()}).slice(0,-1)+',"lessons":[':'{"format":"deutsch-drill-pack-v1","lessons":[';
  let index=0,opened=false,closed=false;
  const stream=new ReadableStream({
   async pull(controller){
